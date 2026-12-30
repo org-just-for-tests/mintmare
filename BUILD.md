@@ -274,6 +274,7 @@ mintmare-contracts/
     example-careless/ src/{lib,test}.rs
     example-careful/  src/{lib,test}.rs
     probe/            src/{lib,test}.rs   # test contract for the runner's `call`
+    escrow-tests/     src/{lib,table,reentry,ledger}.rs   # every row of section 2.1, both escrows
   .github/workflows/ci.yml
 
 mintmare-testkit/
@@ -487,7 +488,12 @@ impl TokenInterface for OddCoin {
 }
 ```
 
-**Still to add in M2:** standard token events, storage lifetime extension for balances and allowances, and overflow-checked arithmetic in the release profile (`overflow-checks = true`).
+**Added in M2.** The code above was the starting point. The finished contract is in `mintmare-contracts/contracts/oddcoin`.
+
+- Standard token events (`soroban-token-sdk` 30.0.0). They say what really happened to the balances: a fee is a `transfer` of what arrived plus a `burn` of the fee, and `Noop` emits nothing.
+- Balances and settings are kept alive for 30 days from the last write. An allowance lives until its expiry ledger.
+- `approve` refuses an expiry in the past, with a new error `BadExpiry = 6`, as other tokens do.
+- Overflow checks are on in the release profile.
 
 ### 8.2 The careful escrow (the example that passes)
 

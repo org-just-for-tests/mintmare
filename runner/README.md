@@ -3,7 +3,7 @@
 Deliberately misbehaving Stellar tokens, plus one command that throws them at your smart contract and shows
 which ones break it. Testnet and local network only, never mainnet.
 
-*Your contract works with a good token. Try these.*
+_Your contract works with a good token. Try these._
 
 ## Try it in a minute
 

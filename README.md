@@ -5,8 +5,9 @@ shows which ones break it. Testnet and local network only, never mainnet.
 
 *Your contract works with a good token. Try these.*
 
-**Status: Milestone 4.** The nine test tokens work on testnet, and `mintmare init` writes the settings file
-for your contract. It does not run the tests against your contract yet. The plan is in [BUILD.md](BUILD.md).
+**Status: Milestone 5.** `mintmare run` works on testnet, and on the two example escrows it gives the
+expected results. It has not been tried on anyone else's contract yet, and nothing is published to npm.
+The plan is in [BUILD.md](BUILD.md).
 
 ## Repositories
 
@@ -22,6 +23,20 @@ for your contract. It does not run the tests against your contract yet. The plan
 the deposit, which one pays out, and what to pass them. It guesses from names and writes `TODO` where it
 cannot, so read it before you use it. The rules are in [BUILD.md](BUILD.md), section 10.
 
+## Running it
+
+```sh
+mintmare run                        # every token, using mintmare.toml
+mintmare run --only FROZEN,FEE      # some of them; GOOD always runs
+```
+
+Until the npm package is published, `mintmare` means `node runner/dist/cli.js`, after `pnpm install && pnpm build`
+in `runner`. A full run takes several minutes on testnet. It prints one line for each token, with the numbers
+behind every FAIL, and writes `.mintmare/report.json` with the transaction links.
+
+Exit code 0 means no FAIL, 1 at least one FAIL, 2 bad settings or your contract failing with a normal token,
+3 network trouble. A network problem is never reported as a FAIL.
+
 ## Working on the runner
 
 Needs Node 22.18 or newer and pnpm 10.
@@ -32,6 +47,7 @@ pnpm install
 pnpm lint && pnpm typecheck && pnpm test   # no network
 pnpm gate:m1                               # on testnet: freeze a user, see error 11
 pnpm gate:m3                               # on testnet: list the set, then check all nine tokens
+pnpm gate:m5                               # on testnet: both examples against the expected table, twice
 pnpm test:net                              # every test that needs testnet
 ```
 

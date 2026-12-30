@@ -262,6 +262,7 @@ mintmare/
       report.ts        # table, JSON
       run.ts           # `mintmare run`: the lanes, three at a time
       program.ts       # the commands
+      shared.ts        # the shared public set: making it and keeping it alive
     wasm/{oddcoin.wasm,desk.wasm,manifest.json}
     test/fixtures/     # the probe, shapes and the two example escrows as WASM, with manifest.json
     test/fake-chain.ts # the set and the two escrows in memory, for whole runs with no network
@@ -619,15 +620,48 @@ The same three functions, written the way many first versions are: `deposit` rec
 
 ### 8.4 Desk (for the shared public set only)
 
-The built-in asset contract lets only its admin mint, freeze and claw back. Desk becomes that admin and lets **anyone** do it, so people can try things by hand.
+The built-in asset contract lets only its admin mint, freeze and claw back. Desk becomes that admin and lets **anyone** do it, so people can try things by hand. It can also switch `TRAP` on and off (added in M7: without that, nobody could try `TRAP` on the shared set).
 
 ```rust
+//! Testnet only. Holds the admin role of worthless test tokens and lets anyone use it.
 #![no_std]
-use soroban_sdk::{contract, contractimpl, token::StellarAssetClient, Address, Env};
+use soroban_sdk::{
+    contract, contractclient, contracterror, contractimpl, contracttype, panic_with_error,
+    token::{StellarAssetClient, TokenClient},
+    Address, Env, String,
+};
 
-/// Testnet only. Holds the admin role of worthless test assets and lets anyone use it.
+/// The same shape as OddCoin's.
+#[contracttype]
+pub enum Behaviour {
+    Normal,
+    Fee(u32),
+    Noop,
+    Trap,
+}
+
+#[contractclient(name = "SwitchClient")]
+pub trait Switch {
+    fn set_behaviour(e: Env, behaviour: Behaviour);
+}
+
+#[contracterror]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u32)]
+pub enum Error {
+    NotTheTrapToken = 1,
+}
+
 #[contract]
 pub struct Desk;
+
+/// Only the token called TRAP can be switched, so nobody can turn FEE or NOOP into a good token.
+fn switch(e: &Env, token: &Address, behaviour: Behaviour) {
+    if TokenClient::new(e, token).symbol() != String::from_str(e, "TRAP") {
+        panic_with_error!(e, Error::NotTheTrapToken);
+    }
+    SwitchClient::new(e, token).set_behaviour(&behaviour);
+}
 
 #[contractimpl]
 impl Desk {
@@ -646,8 +680,38 @@ impl Desk {
     pub fn claw(e: Env, asset: Address, from: Address, amount: i128) {
         StellarAssetClient::new(&e, &asset).clawback(&from, &amount);
     }
+
+    /// TRAP starts crashing on every transfer.
+    pub fn trap(e: Env, asset: Address) {
+        switch(&e, &asset, Behaviour::Trap);
+    }
+
+    /// TRAP works again.
+    pub fn calm(e: Env, asset: Address) {
+        switch(&e, &asset, Behaviour::Normal);
+    }
 }
 ```
+
+**The shared set** (decided in M7)
+
+| Token | Made with | The trouble, by hand |
+|---|---|---|
+| `GOOD` | Built-in asset contract, no flags | None |
+| `NOTRUST` | Built-in, no flags | Send it to an account with no trustline |
+| `FROZEN` | Built-in, flag 2 | `freeze`, `thaw` |
+| `CLAWBACK` | Built-in, flags 2 + 8 | `claw` |
+| `GATED` | Built-in, flags 1 + 2 | Nobody can hold it until `thaw` approves them |
+| `FEE`, `NOOP` | `OddCoin` | Bad from the start |
+| `DECIMALS0`, `DECIMALS18` | `OddCoin` | Only the number of decimals |
+| `TRAP` | `OddCoin`, starting normal | `trap`, `calm` |
+
+- Desk is the admin of all ten. Anyone can freeze or claw back anyone's test balance: that is the point, so do not rely on this set in a test. The runner makes its own.
+- **One secret** gives everything: the deployer's secret key, `MINTMARE_SHARED_SECRET`. Each built-in asset has its own issuer, whose key is the SHA-256 of the secret and the token's name. Contracts are deployed with a fixed salt for each name. So after a testnet reset the same secret gives **the same addresses**, and `registry.json` does not change.
+- The secret is kept as a GitHub secret and in `.mintmare/shared-secret` in the home folder. It is never put in a repository or printed.
+- `shared/deploy.ts` is safe to run again. It creates only what is missing, and keeps every contract alive for 90 more days. It needs the secret only when something is missing.
+- `.github/workflows/shared-set.yml` runs it every week. GitHub stops scheduled jobs in a public repository after 60 days with no activity; then start it by hand.
+- `mintmare shared` prints the addresses in `registry.json`.
 
 Setup: the issuer calls the asset contract's `set_admin(desk)`. No extra permission code is needed: when Desk calls the asset contract directly, the network accepts Desk as the caller. This was tested with fake permissions switched off.
 
@@ -1127,7 +1191,7 @@ mintmare-testkit:      cargo fmt --check | cargo clippy --all-targets -- -D warn
 - [ ] Run the gates in Git Bash. They use `&&`, which Windows PowerShell 5.1 does not accept.
 - [ ] Reserve `mintmare` on npm (needs your login and 2FA), and take `mintmare.com` early if you want it.
 - [ ] Decide who tells the bounty escrow team about the missing check, if you are not a maintainer there.
-- [ ] Keep the shared set's issuer key as a GitHub secret. It controls only worthless test assets.
+- [ ] Add the shared set's secret to the `mintmare` repository as a GitHub secret named `MINTMARE_SHARED_SECRET`. It controls only worthless test tokens. In PowerShell: `Get-Content "$env:USERPROFILE\.mintmare\shared-secret" | gh secret set MINTMARE_SHARED_SECRET -R <organisation>/mintmare`
 
 ---
 

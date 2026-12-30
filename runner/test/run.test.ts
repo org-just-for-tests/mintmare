@@ -126,6 +126,12 @@ describe("a run on the fake network", () => {
     expect(found?.detail).toContain("payout failed but the balance of");
   });
 
+  it("fails K2 when a clawback locks a contract that pays one person", async () => {
+    const one = (text: string) => text.replace('  "{first}",\n', "");
+    const outcome = await run("careless", {}, ["clawback"], one);
+    expect(summary(outcome)).toEqual({ GOOD: "PASS", CLAWBACK: "FAIL K2" });
+  });
+
   it("uses one copy and pays `bad` when the adapter names one payee", async () => {
     const one = (text: string) => text.replace('  "{first}",\n', "");
     expect(payeesNamed(adapterFor("careful", one))).toEqual(["second"]);

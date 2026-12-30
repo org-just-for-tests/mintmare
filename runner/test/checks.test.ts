@@ -143,10 +143,27 @@ describe("K2 after a clawback", () => {
     );
   });
 
-  it("a contract that pays one person gets only the note and K5", () => {
+  it("a contract that pays one person, and pays what is left: pass, with the note", () => {
     const got = judged({ total: { good: 0n, bad: 600n } }, ["bad"]);
-    expect(got.findings.map((one) => one.id)).toEqual(["K5", undefined]);
+    expect(got.findings.map((one) => [one.id, one.result])).toEqual([
+      ["K2", "PASS"],
+      ["K5", "PASS"],
+      [undefined, "NOTE"],
+    ]);
     expect(got.note).toContain("the payee got 600");
     expect(got.verdict).toBe("NOTE");
+  });
+
+  it("a contract that pays one person and cannot pay at all: FAIL K2", () => {
+    const got = judged({ total: { good: 0n, bad: 0n }, held: 600n }, ["bad"]);
+    expect(got.verdict).toBe("FAIL");
+    expect(got.findings.find((one) => one.id === "K2")?.detail).toBe(
+      "nobody could be paid; 600 is stuck in the contract",
+    );
+  });
+
+  it("and in no other lane does one payee use K2", () => {
+    const record = { ...lane("FROZEN"), payees: ["bad" as const] };
+    expect(judge(record, control).map((one) => one.id)).not.toContain("K2");
   });
 });

@@ -120,11 +120,12 @@ function judgeCopy(record: LaneRecord, one: CopyRecord, control: Control | undef
       return fail("K1", `recorded ${show(one.books)}, received ${show(one.received)}`);
     },
     K2: () => {
-      if (!two) return undefined;
+      // After a clawback the question is whether anything gets out, however many are paid.
       if (id === "CLAWBACK") {
         if (one.total.good + one.total.bad > 0n || one.held === 0n) return pass("K2");
         return fail("K2", `nobody could be paid; ${show(one.held)} is stuck in the contract`);
       }
+      if (!two) return undefined;
       // For the control both must be paid. Otherwise only `good` can be expected to be.
       const who: Payee[] = id === "GOOD" ? payees : ["good"];
       const missing = who.find((payee) => !got(payee, one.during));

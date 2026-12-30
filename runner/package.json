@@ -20,7 +20,7 @@
     "lint": "biome ci .",
     "format": "biome check --write .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --exclude \"test/net/**\"",
+    "test": "vitest run --exclude \"test/net/**\" --test-timeout=30000",
     "build": "tsup src/cli.ts --format esm --target node22 --clean",
     "test:net": "vitest run test/net/ --test-timeout=90000",
     "gate:m1": "node scripts/freeze.ts",

@@ -26,3 +26,24 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+
+  # Both examples against every token, on a network inside the job.
+  examples:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: runner
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: runner/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: runner/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - uses: stellar/quickstart@7d97eb9c6312bb276d2b61bc3aebb820ae664e72
+        with: { tag: latest, network: local, enable: "core,horizon,rpc" }
+      - run: node scripts/gate-m5.ts local

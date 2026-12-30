@@ -247,7 +247,7 @@ mintmare/
   BUILD.md  CLAUDE.md  README.md  LICENSE  SECURITY.md  CHANGELOG.md
   runner/
     package.json  tsconfig.json  biome.json
-    scripts/           # freeze.ts (the M1 gate) and gate-m5.ts, on testnet
+    scripts/           # freeze.ts (the M1 gate, testnet) and gate-m5.ts (testnet, or local in CI)
     src/
       cli.ts
       net.ts           # networks, mainnet block, send, call

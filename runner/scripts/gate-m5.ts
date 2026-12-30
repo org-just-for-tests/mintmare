@@ -1,4 +1,4 @@
-// Milestone 5 gate: on testnet, both examples match section 12, twice in a row.
+// Milestone 5 gate: both examples match section 12, twice in a row. On testnet, or with `local`.
 import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,12 +20,13 @@ function folderFor(kind: "careless" | "careful") {
   return folder;
 }
 
+const network = process.argv[2] === "local" ? "local" : "testnet";
 let failures = 0;
 for (const round of [1, 2]) {
   for (const kind of ["careless", "careful"] as const) {
     console.log(`\n== run ${round}, ${kind}`);
     process.chdir(folderFor(kind));
-    const options = { config: "mintmare.toml", network: "testnet", keep: false } as const;
+    const options = { config: "mintmare.toml", network, keep: false } as const;
     const report = await run({ ...options, version: VERSION }, () => {});
     console.log(tableText(report));
     const found = summary(report);

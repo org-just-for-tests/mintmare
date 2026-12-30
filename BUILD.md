@@ -267,7 +267,7 @@ mintmare/
     test/fixtures/     # the probe, shapes and the two example escrows as WASM, with manifest.json
     test/fake-chain.ts # the set and the two escrows in memory, for whole runs with no network
     test/net/          # tests that need a network: pnpm test:net
-  adapters/{bounty-escrow,sororail-escrow}.toml
+  adapters/{bounty-escrow,sororail-escrow,example-careless,example-careful}.toml
   shared/{deploy.ts,registry.json}
   docs/results/
   .github/workflows/{ci,shared-set}.yml
@@ -1004,14 +1004,14 @@ jobs:
       - uses: actions/checkout@v7
       - uses: stellar/stellar-cli@v30.1.0
       - run: stellar contract build
-      - uses: stellar/quickstart@main
+      - uses: stellar/quickstart@7d97eb9c6312bb276d2b61bc3aebb820ae664e72
         with: { network: local, enable: "core,horizon,rpc" }
       - uses: actions/setup-node@v7
         with: { node-version: 24 }
       - run: npx --yes mintmare@0.1.0 run --network local
 ```
 
-Replace `@main` with a fixed commit before publishing this example.
+`quickstart` has no release tags, so it is pinned to a commit.
 
 ---
 
@@ -1126,6 +1126,14 @@ Commit after each task, not after each milestone.
 - [ ] A README in all three repositories with a 60-second example, npm package with the built `oddcoin.wasm` and its hash, CI example tested in a separate repository.
 - [ ] Tag `0.1.0` in `mintmare-contracts` and `mintmare-testkit`.
 - **Gate:** `npx mintmare@0.1.0 run` works from an empty folder with a downloaded WASM and adapter.
+
+Decided on 31 December 2026:
+
+- `mintmare` is published to the public npm registry from the test organisation. The package's links point there.
+- The maintainer logs in and runs `npm publish` on the packed file that was tested. Nothing else handles the npm login.
+- A version number cannot be used twice, so before publishing, the packed file must pass the gate from an empty folder, and the CI example must pass on a local network.
+- The downloads for the gate are `adapters/example-{careless,careful}.toml`, exactly what `mintmare init` writes, and the WASM in `runner/test/fixtures`.
+- The CI example is tested in its own repository, `mintmare-ci-example`.
 
 ---
 

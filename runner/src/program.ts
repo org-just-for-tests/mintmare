@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { basename, relative, resolve } from "node:path";
 import { Command, Option } from "commander";
-import { listText } from "./set.ts";
+import { listText, sharedText } from "./set.ts";
 
 export const VERSION = "0.1.0";
 
@@ -38,6 +38,10 @@ export function createProgram(): Command {
     .command("list")
     .description("show the set of tokens, in plain words")
     .action(() => void program.configureOutput().writeOut?.(`${listText()}\n`));
+  program
+    .command("shared")
+    .description("addresses of the public set on testnet")
+    .action(() => void program.configureOutput().writeOut?.(`${sharedText()}\n`));
   program
     .command("init")
     .description(`write a starting ${ADAPTER} for a contract`)

@@ -1,4 +1,6 @@
 // The set in plain words. `mintmare list` prints it, and it needs no network.
+import registry from "../../shared/registry.json" with { type: "json" };
+
 export const SET = [
   {
     id: "GOOD",
@@ -55,6 +57,23 @@ export const SET = [
     goodContract: "Does not lose track of the money.",
   },
 ] as const;
+
+/** What `mintmare shared` prints. */
+export function sharedText(): string {
+  const tokens = Object.entries(registry.tokens).map(([name, token]) => {
+    const asset = "asset" in token ? `  ${token.asset}` : "";
+    return `  ${name.padEnd(12)}${token.address}${asset}`;
+  });
+  return [
+    "The shared set on testnet, for trying by hand. Anyone can freeze or claw back anyone's test",
+    "balance, so do not rely on it in a test.",
+    "",
+    `  ${"Desk".padEnd(12)}${registry.desk}`,
+    ...tokens,
+    "",
+    "README.md shows how to use it.",
+  ].join("\n");
+}
 
 export type AssetId = (typeof SET)[number]["id"];
 

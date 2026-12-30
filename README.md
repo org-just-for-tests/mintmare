@@ -5,8 +5,8 @@ shows which ones break it. Testnet and local network only, never mainnet.
 
 *Your contract works with a good token. Try these.*
 
-**Status: Milestone 1.** The runner can reach testnet, make a frozen asset and call contracts. It does not
-test your contract yet. The plan is in [BUILD.md](BUILD.md).
+**Status: Milestone 2.** The contracts are written and the runner can reach testnet. It does not test your
+contract yet. The plan is in [BUILD.md](BUILD.md).
 
 ## Repositories
 

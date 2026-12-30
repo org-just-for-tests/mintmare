@@ -5,7 +5,7 @@ shows which ones break it. Testnet and local network only, never mainnet.
 
 *Your contract works with a good token. Try these.*
 
-**Status: Milestone 5b.** `mintmare-testkit` has four of the tokens for Rust unit tests. `mintmare run` works on testnet, and on the two example escrows it gives the
+**Status: Milestone 7.** A shared set of the tokens is on testnet, for trying by hand. `mintmare-testkit` has four of the tokens for Rust unit tests. `mintmare run` works on testnet, and on the two example escrows it gives the
 expected results. It has been run against two real escrows by other teams, with results not yet published. Nothing is on npm.
 The plan is in [BUILD.md](BUILD.md).
 
@@ -22,6 +22,66 @@ The plan is in [BUILD.md](BUILD.md).
 `mintmare init --wasm your_contract.wasm` reads your contract and writes `mintmare.toml`: which function takes
 the deposit, which one pays out, and what to pass them. It guesses from names and writes `TODO` where it
 cannot, so read it before you use it. The rules are in [BUILD.md](BUILD.md), section 10.
+
+## Trying the tokens by hand
+
+A shared set of the same tokens is on testnet. A contract called Desk is the admin of all of them and lets
+**anyone** use that role, so anyone can freeze or claw back anyone's test balance. Use it to see how a token
+behaves, not to test your contract: `mintmare run` makes its own tokens for that.
+
+`mintmare shared` prints every address, as does [shared/registry.json](shared/registry.json).
+
+### Freeze an account
+
+You need the [Stellar command line](https://developers.stellar.org/docs/tools/cli), version 30 or newer. These
+commands work in PowerShell, bash and zsh. Run them one at a time.
+
+Make two accounts, and let both hold `FROZEN`:
+
+```sh
+stellar keys generate alice --network testnet --fund
+stellar keys generate bob --network testnet --fund
+stellar tx new change-trust --source-account alice --network testnet --line FROZEN:GASHJBTVVXMUD4S5ERLX6KOKCJLXZQKNSJEBAHSL6HAWQBKKFOWQ4UHI
+stellar tx new change-trust --source-account bob --network testnet --line FROZEN:GASHJBTVVXMUD4S5ERLX6KOKCJLXZQKNSJEBAHSL6HAWQBKKFOWQ4UHI
+```
+
+Give `alice` 100 tokens (they have 7 decimals) and send 1 to `bob`. This works:
+
+```sh
+stellar contract invoke --network testnet --source-account alice --id CDSP5P6EDEO6B3E26LXBNXGLC26T26HEMDF6ZJCONOKRPUK43NYD4XY7 -- drip --asset CAAXR5I3QK2BKQFW5TRRYOHU2D6RBOLFKA7YCYJJLZAA5GYB3GXBBZ3R --to alice --amount 1000000000
+stellar contract invoke --network testnet --source-account alice --id CAAXR5I3QK2BKQFW5TRRYOHU2D6RBOLFKA7YCYJJLZAA5GYB3GXBBZ3R -- transfer --from alice --to bob --amount 10000000
+```
+
+Now freeze `alice`, and send again:
+
+```sh
+stellar contract invoke --network testnet --source-account alice --id CDSP5P6EDEO6B3E26LXBNXGLC26T26HEMDF6ZJCONOKRPUK43NYD4XY7 -- freeze --asset CAAXR5I3QK2BKQFW5TRRYOHU2D6RBOLFKA7YCYJJLZAA5GYB3GXBBZ3R --who alice
+stellar contract invoke --network testnet --source-account alice --id CAAXR5I3QK2BKQFW5TRRYOHU2D6RBOLFKA7YCYJJLZAA5GYB3GXBBZ3R -- transfer --from alice --to bob --amount 10000000
+```
+
+The last command fails with `Error(Contract, #11)`: a frozen account can neither send nor receive. Undo it, and
+sending works again:
+
+```sh
+stellar contract invoke --network testnet --source-account alice --id CDSP5P6EDEO6B3E26LXBNXGLC26T26HEMDF6ZJCONOKRPUK43NYD4XY7 -- thaw --asset CAAXR5I3QK2BKQFW5TRRYOHU2D6RBOLFKA7YCYJJLZAA5GYB3GXBBZ3R --who alice
+stellar contract invoke --network testnet --source-account alice --id CAAXR5I3QK2BKQFW5TRRYOHU2D6RBOLFKA7YCYJJLZAA5GYB3GXBBZ3R -- transfer --from alice --to bob --amount 10000000
+```
+
+### The other things Desk can do
+
+Put these after `stellar contract invoke --network testnet --source-account alice --id CDSP5P6EDEO6B3E26LXBNXGLC26T26HEMDF6ZJCONOKRPUK43NYD4XY7 --`, with a token's address as `--asset`.
+
+| Function | What it does | Works on |
+|---|---|---|
+| `drip --asset .. --to .. --amount ..` | Mints new tokens | Every token |
+| `freeze --asset .. --who ..` | Freezes an account or a contract | `FROZEN`, `CLAWBACK`, `GATED` |
+| `thaw --asset .. --who ..` | Unfreezes, or approves a new holder | `FROZEN`, `CLAWBACK`, `GATED` |
+| `claw --asset .. --from .. --amount ..` | Takes tokens back | `CLAWBACK` |
+| `trap --asset CA7L3GYNK6V2Y6NZKOW5JJFWNTELKWS4SHWDSUH6X4YNQVSSORUZBBPJ` | Every transfer of `TRAP` now crashes | `TRAP` |
+| `calm --asset CA7L3GYNK6V2Y6NZKOW5JJFWNTELKWS4SHWDSUH6X4YNQVSSORUZBBPJ` | `TRAP` works again | `TRAP` |
+
+`GOOD`, `NOTRUST`, `FROZEN`, `CLAWBACK` and `GATED` are real Stellar assets, so an account needs a trustline before
+it can hold one. The others are custom tokens and need none.
 
 ## Running it
 

@@ -13,3 +13,5 @@
   pay their code's rent, and a clear message when an account runs out (Milestone 6).
 - The adapter for Sororail's escrow, and plainer wording for a contract that pays one person.
 - A contract that pays one person now fails K2 when a clawback leaves it unable to pay anything.
+- A shared public set of the tokens on testnet, printed by `mintmare shared` and kept alive by a weekly job.
+- Desk can switch `TRAP` on and off.

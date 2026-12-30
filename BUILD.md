@@ -255,11 +255,12 @@ mintmare/
       set.ts           # the set in plain words, for `list`
       adapter.ts       # reads and checks the TOML
       coerce.ts        # turns settings into contract argument types
+      init.ts          # writes a starting adapter
       lane.ts          # one behaviour from start to finish
       checks.ts        # K1 to K6
       report.ts        # table, JSON
     wasm/{oddcoin.wasm,desk.wasm,manifest.json}
-    test/fixtures/     # the probe and the two example escrows as WASM, with manifest.json
+    test/fixtures/     # the probe, shapes and the two example escrows as WASM, with manifest.json
     test/net/          # tests that need a network: pnpm test:net
   adapters/{bounty-escrow,sororail-escrow,group-buy}.toml
   shared/{deploy.ts,registry.json}
@@ -275,6 +276,7 @@ mintmare-contracts/
     example-careless/ src/{lib,test}.rs
     example-careful/  src/{lib,test}.rs
     probe/            src/{lib,test}.rs   # test contract: `call`, and holding tokens in the self-test
+    shapes/           src/{lib,test}.rs   # test contract: every argument type, for `coerce.ts`
     escrow-tests/     src/{lib,table,reentry,ledger}.rs   # every row of section 2.1, both escrows
   .github/workflows/ci.yml
 
@@ -843,6 +845,18 @@ token = "{token}"
 - Leaving out an argument is allowed only when the contract marks it optional.
 - An unknown placeholder, function or argument stops the run before any network call, with a suggestion: "no function `fund_bountys`. Did you mean `fund_bounty`?"
 - `mintmare init --wasm file.wasm` reads the contract and writes a starting adapter with every function and argument listed.
+
+**Added in M4**
+
+- A contract with a constructor takes its arguments from `[constructor.args]`. It is deployed by `admin`.
+- `wasm` is relative to the folder the adapter is in.
+- A placeholder is the whole value: `"{id}"` works, `"bounty-{id}"` does not.
+- `as` is `payer`, `admin`, `first`, `second`, `extra1` to `extra4`, or `claimer` (only in `[claim]`).
+- `save` takes a new name, and the value can be used in the steps after it.
+- `pick` is a position in a tuple or a list, or a field name of a struct. `[books]` must end at a whole number.
+- An optional argument that is left out means "none". Bytes are written as hex. An enum is its name, or `{ tag = "Name", values = [...] }` when it carries values.
+- Types: address, bool, the integers up to 128 bits, string, symbol, bytes, struct, enum, vector and option. A map, a tuple, a 256-bit integer and a few others stop the run with "not supported yet".
+- `init` writes `TODO` where it cannot guess, and a `TODO` stops the run. It never overwrites a file.
 
 ---
 

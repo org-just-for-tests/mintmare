@@ -159,6 +159,22 @@ export function filler(spec: contract.Spec, values: Values, missing: string[] = 
   return fill;
 }
 
+/** A function's arguments with every setting and placeholder turned into its value. */
+export function fillArgs(
+  spec: contract.Spec,
+  fn: string,
+  args: Record<string, unknown>,
+  fill: Fill,
+): Record<string, unknown> {
+  return Object.fromEntries(
+    spec.getFunc(fn).inputs.map((input) => {
+      const name = input.name.toString();
+      const value = Object.hasOwn(args, name) ? args[name] : undefined;
+      return [name, coerce(spec, input.type, value, `${fn}.${name}`, fill)];
+    }),
+  );
+}
+
 /** Stand-in values, so the settings can be checked before anything is made. */
 function samples(amount: string, saved: Values["saved"]): Values {
   const account = StrKey.encodeEd25519PublicKey(Buffer.alloc(32));
@@ -174,7 +190,7 @@ function samples(amount: string, saved: Values["saved"]): Values {
 }
 
 /** The contract's answer without its `Result` or `Option` wrapping. */
-function unwrapped(type: xdr.ScSpecTypeDef): xdr.ScSpecTypeDef {
+export function unwrapped(type: xdr.ScSpecTypeDef): xdr.ScSpecTypeDef {
   if (type.type === "scSpecTypeResult") return unwrapped(type.value.okType);
   if (type.type === "scSpecTypeOption") return unwrapped(type.value.valueType);
   return type;

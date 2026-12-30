@@ -5,7 +5,7 @@ shows which ones break it. Testnet and local network only, never mainnet.
 
 *Your contract works with a good token. Try these.*
 
-**Status: Milestone 5.** `mintmare run` works on testnet, and on the two example escrows it gives the
+**Status: Milestone 5b.** `mintmare-testkit` has four of the tokens for Rust unit tests. `mintmare run` works on testnet, and on the two example escrows it gives the
 expected results. It has not been tried on anyone else's contract yet, and nothing is published to npm.
 The plan is in [BUILD.md](BUILD.md).
 

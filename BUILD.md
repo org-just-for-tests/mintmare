@@ -653,11 +653,39 @@ Setup: the issuer calls the asset contract's `set_admin(desk)`. No extra permiss
 
 ### 8.5 Testkit (`mintmare-testkit`)
 
-Not yet designed in code, compiled or tested. M5b starts by proposing the public functions.
+It gives a Rust test four of the tokens inside the simulated ledger, with no network. A project adds it under `[dev-dependencies]`, pinned to one commit.
 
-It gives a Rust test each bad token inside the simulated ledger. For every behaviour it offers: make the token, mint to an address, start the trouble, end the trouble, and read a balance. `FROZEN` uses the built-in asset contract with issuer flags. `FEE` and `NOOP` use `OddCoin`. `GOOD` is the control.
+```rust
+pub struct Token {
+    pub address: Address, // pass this to your contract
+}
 
-The testkit uses `soroban-sdk` 30.1.0. A project on an older SDK cannot pass its own `Env` to it, and none of the contracts in section 13 is on 30. Those projects use the runner, which takes a WASM file.
+impl Token {
+    pub fn good(e: &Env) -> Token;   // built-in asset contract, no flags: the control
+    pub fn frozen(e: &Env) -> Token; // built-in asset contract, issuer can freeze
+    pub fn fee(e: &Env) -> Token;    // OddCoin: 1% of every transfer disappears
+    pub fn noop(e: &Env) -> Token;   // OddCoin: says OK, moves nothing
+
+    pub fn mint(&self, to: &Address, amount: i128);
+    pub fn balance(&self, who: &Address) -> i128;
+    pub fn start_trouble(&self, bad: &Address);
+    pub fn end_trouble(&self, bad: &Address);
+}
+```
+
+| Token | `start_trouble(bad)` | `end_trouble(bad)` |
+|---|---|---|
+| `good` | Nothing | Nothing |
+| `frozen` | Freezes `bad` | Unfreezes `bad` |
+| `fee`, `noop` | Nothing: bad from the start | Nothing |
+
+So one test can be written once and run with all four.
+
+- **The testkit never mocks or changes authorisation.** Each token's admin is a small helper contract, and a contract's own calls need no signature. Whether your test mocks authorisation is up to you.
+- Every `Token` is a new asset with its own issuer, with 7 decimals. Amounts are in base units.
+- Use `Address::generate` for people. A real account would need a trustline, which the testkit does not make.
+- It needs `soroban-sdk` 30.1.0, the same version exactly. A project on an older SDK cannot pass its own `Env` to it, and none of the contracts in section 13 is on 30. Those projects use the runner, which takes a WASM file.
+- The git dependency on `mintmare-contracts` uses the address of the organisation the repositories are in now, `org-just-for-tests`. Change it if they move.
 
 ---
 
@@ -1009,6 +1037,7 @@ Commit after each task, not after each milestone.
 - [ ] Propose the public functions of section 8.5 and add them to this file.
 - [ ] `GOOD`, `FROZEN`, `FEE` and `NOOP`, with tests against both example escrows (dev-dependencies from `mintmare-contracts`; this has not been tried).
 - **Gate:** `cargo test` in `mintmare-testkit`. For those four, the two examples behave as in section 12.
+- **Done** on 30 December 2026. The examples come from `mintmare-contracts` as Cargo git dependencies, which works.
 
 ### M6. Two real contracts
 - [ ] The adapters in section 13. Confirm every FAIL by hand.

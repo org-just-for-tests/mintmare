@@ -730,6 +730,8 @@ The code is in `runner/src/net.ts`, the one place that touches the network.
 2. From it, create every other account with `createAccount` operations. This avoids about fifty faucet calls.
 3. Every lane has its own `issuer`, `payer`, `good`, `bad`, `admin` and four spare roles. Separate accounts also avoid sequence-number clashes between lanes.
 4. Keys live in memory only. `--keep` writes them to `.mintmare/keys.json` for debugging. The folder gets its own `.gitignore`, so git never sees it. No key is ever printed or put in the report.
+5. The `GOOD` lane's accounts get 500 test XLM each, the others 50. A contract that extends its own storage lifetime makes its first caller pay to keep all of its code alive: `init` of the first real contract costs 164 XLM. `GOOD` runs first and alone, so it pays. All ten lanes still fit in one faucet funding.
+6. A transaction refused because an account ran out of XLM is ERROR with exit code 2, and says so. It is not network trouble.
 
 ### 9.3 One lane, step by step
 

@@ -1,0 +1,97 @@
+// The table and the JSON (section 9.5).
+import type { Finding, Verdict } from "./checks.ts";
+import type { Sent } from "./lane.ts";
+import type { AssetId } from "./set.ts";
+
+export interface Row {
+  id: AssetId;
+  verdict: Verdict;
+  findings: Finding[];
+  /** Why the lane could not be finished. */
+  error?: string;
+  /** True when the network was the reason, not the adapter or Mintmare. */
+  network?: boolean;
+  contracts: string[];
+  calls: (Sent & { decimals?: number; link?: string })[];
+}
+
+export interface Outcome {
+  rows: Row[];
+  /** False when GOOD did not pass, so nothing else means anything. */
+  controlPassed: boolean;
+  deployments: number;
+}
+
+export interface Report extends Outcome {
+  version: string;
+  network: string;
+  contract: { file: string; sha256: string };
+  seconds: number;
+  exitCode: number;
+}
+
+/** 0 no FAIL, 1 a FAIL, 2 bad settings or control, 3 network trouble. */
+export function exitCode({ rows, controlPassed }: Outcome): number {
+  if (rows.some((row) => row.network)) return 3;
+  if (!controlPassed || rows.some((row) => row.verdict === "ERROR")) return 2;
+  return rows.some((row) => row.verdict === "FAIL") ? 1 : 0;
+}
+
+export const NOT_WORKING =
+  "The adapter or the contract does not work with a normal token. Fix that first.";
+
+/** The line for one token: its word, the most telling detail, and the checks it is about. */
+function line(row: Row): string {
+  const { verdict, findings } = row;
+  const checked = findings.filter((finding) => finding.id !== "K6");
+  const main = checked.find((finding) => finding.result === verdict && finding.detail !== "");
+  const note = findings.find((finding) => finding.id === "K6" && finding.result === "NOTE");
+  const skipped = findings.find((finding) => finding.result === "SKIP");
+  // An error from the SDK can run to many lines; the report keeps all of it.
+  let detail = row.error?.split("\n")[0]?.slice(0, 120) ?? main?.detail ?? "";
+  let ids: (string | undefined)[] = [];
+  if (verdict === "FAIL") {
+    ids = findings.filter((finding) => finding.result === "FAIL").map((finding) => finding.id);
+  } else if (!detail && note) {
+    detail = `note: ${note.detail}`;
+    ids = ["K6"];
+  } else if (!detail && skipped) {
+    detail = `${skipped.id} skipped: ${skipped.detail}`;
+  } else if (!detail) {
+    detail = checked.find((finding) => !finding.id)?.detail ?? "";
+  }
+  const tail = ids.filter(Boolean).join(" ");
+  const text = `  ${row.id.padEnd(10)}${verdict.padEnd(6)}${detail}`;
+  return tail ? `${text}  ${tail}` : text.trimEnd();
+}
+
+/** Rare enough that a FAIL on them is not an emergency (section 5). */
+const RARE: AssetId[] = ["FEE", "NOOP", "TRAP"];
+
+export function tableText(report: Report): string {
+  const { rows, contract } = report;
+  const short = contract.sha256.slice(0, 8);
+  const head = `mintmare ${report.version}   ${report.network}   ${contract.file} (sha256 ${short}...)`;
+  const out = [head, ""];
+  if (!report.controlPassed) {
+    const good = rows.find((row) => row.id === "GOOD");
+    if (good?.network) out.push("The network gave no answer, so nothing was judged.");
+    else out.push(NOT_WORKING);
+    if (good) out.push("", line(good));
+  } else {
+    out.push(...rows.map(line), "");
+    const count = (verdict: Verdict) => rows.filter((row) => row.verdict === verdict).length;
+    const failed = count("FAIL");
+    const summary = [failed > 0 ? `${failed} failed.` : "Nothing failed."];
+    if (count("ERROR") > 0) summary.push(`${count("ERROR")} could not be tested.`);
+    out.push(summary.join(" "));
+    if (rows.some((row) => row.verdict === "FAIL" && RARE.includes(row.id))) {
+      out.push("FEE, NOOP and TRAP are rare and usually need someone to accept a custom token.");
+    }
+  }
+  out.push("Details and transaction links: .mintmare/report.json");
+  return out.join("\n");
+}
+
+export const jsonText = (report: Report) =>
+  JSON.stringify(report, (_, value) => (typeof value === "bigint" ? `${value}` : value), 2);

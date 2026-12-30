@@ -6,3 +6,4 @@
 - Network calls, accounts, the frozen asset and the mainnet block (Milestone 1).
 - OddCoin, Desk and the two example escrows as WASM, with their hashes (Milestone 2).
 - The nine test tokens, each checked on testnet, and `mintmare list` (Milestone 3).
+- The adapter file, its checks and `mintmare init` (Milestone 4).

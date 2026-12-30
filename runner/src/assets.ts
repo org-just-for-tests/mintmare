@@ -18,6 +18,8 @@ export interface Roles {
   payer: Keypair;
   good: Keypair;
   bad: Keypair;
+  /** Anyone else who may be paid, such as a treasury. They can hold the token from the start. */
+  others?: Keypair[];
 }
 
 export interface TestAsset {
@@ -86,31 +88,35 @@ async function classic(net: Net, issuer: Keypair, code: string, set?: AuthFlag) 
   return { classicAsset: asset, ...handle(net, issuer, contractId, 7) };
 }
 
-export async function good(net: Net, { issuer, payer, good, bad }: Roles): Promise<TestAsset> {
+export async function good(net: Net, roles: Roles): Promise<TestAsset> {
+  const { issuer, payer, good, bad, others = [] } = roles;
   const made = await classic(net, issuer, "GOOD");
-  await optIn(net, issuer, made.classicAsset, [payer, good, bad]);
+  await optIn(net, issuer, made.classicAsset, [payer, good, bad, ...others]);
   return made.asset;
 }
 
 /** `bad` opts in only when the trouble ends. */
-export async function notrust(net: Net, { issuer, payer, good, bad }: Roles): Promise<TestAsset> {
+export async function notrust(net: Net, roles: Roles): Promise<TestAsset> {
+  const { issuer, payer, good, bad, others = [] } = roles;
   const made = await classic(net, issuer, "NOTRUST");
-  await optIn(net, issuer, made.classicAsset, [payer, good]);
+  await optIn(net, issuer, made.classicAsset, [payer, good, ...others]);
   return { ...made.asset, endTrouble: () => optIn(net, issuer, made.classicAsset, [bad]) };
 }
 
-export async function frozen(net: Net, { issuer, payer, good, bad }: Roles): Promise<TestAsset> {
+export async function frozen(net: Net, roles: Roles): Promise<TestAsset> {
+  const { issuer, payer, good, bad, others = [] } = roles;
   const made = await classic(net, issuer, "FROZEN", FLAGS.FROZEN);
-  await optIn(net, issuer, made.classicAsset, [payer, good, bad]);
+  await optIn(net, issuer, made.classicAsset, [payer, good, bad, ...others]);
   const authorise = async (authorize: boolean) =>
     void (await made.must("set_authorized", { id: bad.publicKey(), authorize }));
   return { ...made.asset, startTrouble: () => authorise(false), endTrouble: () => authorise(true) };
 }
 
 /** The issuer takes 40% of what each contract holds. That cannot be undone. */
-export async function clawback(net: Net, { issuer, payer, good, bad }: Roles): Promise<TestAsset> {
+export async function clawback(net: Net, roles: Roles): Promise<TestAsset> {
+  const { issuer, payer, good, bad, others = [] } = roles;
   const made = await classic(net, issuer, "CLAWBACK", FLAGS.CLAWBACK);
-  await optIn(net, issuer, made.classicAsset, [payer, good, bad]);
+  await optIn(net, issuer, made.classicAsset, [payer, good, bad, ...others]);
   return {
     ...made.asset,
     startTrouble: async (contracts) => {
@@ -123,9 +129,10 @@ export async function clawback(net: Net, { issuer, payer, good, bad }: Roles): P
 }
 
 /** The people are approved. The contract under test is not. */
-export async function gated(net: Net, { issuer, payer, good, bad }: Roles): Promise<TestAsset> {
+export async function gated(net: Net, roles: Roles): Promise<TestAsset> {
+  const { issuer, payer, good, bad, others = [] } = roles;
   const made = await classic(net, issuer, "GATED", FLAGS.GATED);
-  await optIn(net, issuer, made.classicAsset, [payer, good, bad], true);
+  await optIn(net, issuer, made.classicAsset, [payer, good, bad, ...others], true);
   return made.asset;
 }
 

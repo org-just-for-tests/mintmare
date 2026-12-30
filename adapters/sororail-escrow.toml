@@ -1,0 +1,30 @@
+# Sororail/sororail-contracts, contracts/escrow. It pays one person, so only {first} is named.
+# Copy to the root of that repository, then build. BUILD.md section 13 says how: it needs a patch.
+name = "sororail_escrow"
+wasm = "target/wasm32v1-none/release/sororail_escrow.wasm"
+amount = "1000"                       # whole tokens; the runner adds the decimals (DECIMALS: see 9.3)
+
+[[setup]]
+fn = "init"
+as = "payer"
+[setup.args]                          # arbiter, dispute_timeout and reference are optional: left out
+depositor = "{payer}"
+beneficiary = "{first}"
+token = "{token}"
+amount = "{amount}"
+deadline = "{now+3600}"
+arbiter_fee_bps = 0
+
+[deposit]
+fn = "fund"
+as = "payer"
+
+[payout]
+fn = "release"
+as = "payer"
+[payout.args]
+caller = "{payer}"
+
+[books]                               # what the contract believes it holds
+fn = "get"
+pick = "amount"

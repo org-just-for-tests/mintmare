@@ -10,4 +10,5 @@
 - `mintmare run`: the lanes, the checks K1 to K6, the table and the JSON report (Milestone 5).
 - `mintmare-testkit`: `good`, `frozen`, `fee` and `noop` for Rust unit tests (Milestone 5b).
 - The adapter for the bounty escrow, and two fixes it showed were needed: enough test XLM for contracts that
-  pay their code's rent, and a clear message when an account runs out (Milestone 6, in progress).
+  pay their code's rent, and a clear message when an account runs out (Milestone 6).
+- The adapter for Sororail's escrow, and plainer wording for a contract that pays one person.

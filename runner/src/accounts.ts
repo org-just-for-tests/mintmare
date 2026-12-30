@@ -27,14 +27,17 @@ export async function fundFromFaucet(net: Net, publicKey: string, attempts = 5):
 export async function makeAccounts<Name extends string>(
   net: Net,
   names: readonly Name[],
-  startingBalance = "50",
+  startingBalance: (name: Name) => string = () => "50",
 ): Promise<Record<Name, Keypair>> {
   const funder = Keypair.random();
   await fundFromFaucet(net, funder.publicKey());
   const accounts = {} as Record<Name, Keypair>;
   const ops = names.map((name) => {
     accounts[name] = Keypair.random();
-    return Operation.createAccount({ destination: accounts[name].publicKey(), startingBalance });
+    return Operation.createAccount({
+      destination: accounts[name].publicKey(),
+      startingBalance: startingBalance(name),
+    });
   });
   // One transaction holds at most 100 operations.
   for (let from = 0; from < ops.length; from += 100) {

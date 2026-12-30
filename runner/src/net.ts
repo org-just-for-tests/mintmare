@@ -79,6 +79,16 @@ export function rpcServer(net: Net): rpc.Server {
 }
 
 /** Runs a step that needs the network. Whatever it throws, apart from a contract failure, is ERROR. */
+/** What to throw when a step did not work and the contract was not the one refusing. */
+export function unanswered(reason: string, cause?: unknown): Error {
+  // The network did answer: the account cannot pay. Trying again would not help.
+  if (/tx_?insufficient_?balance/i.test(reason)) {
+    const why = "an account ran out of test XLM while paying for a call (tx_insufficient_balance)";
+    return new Error(why, { cause });
+  }
+  return new NetworkError(reason, { cause });
+}
+
 async function online<T>(step: () => Promise<T>): Promise<T> {
   try {
     return await step();
@@ -88,7 +98,7 @@ async function online<T>(step: () => Promise<T>): Promise<T> {
       throw new ContractFailure(error.message);
     }
     const reason = error instanceof Error ? error.message : JSON.stringify(error);
-    throw new NetworkError(reason, { cause: error });
+    throw unanswered(reason, error);
   }
 }
 
@@ -119,7 +129,7 @@ export async function send(
     const sent = await server.sendTransaction(tx);
     if (sent.status !== "PENDING") {
       const code = sent.errorResult?.result.type ?? "";
-      throw new NetworkError(`not accepted (${sent.status} ${code}): ${sent.hash}`);
+      throw unanswered(`not accepted (${sent.status} ${code}): ${sent.hash}`);
     }
     const done = await server.pollTransaction(sent.hash);
     if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) {

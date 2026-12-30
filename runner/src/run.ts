@@ -213,7 +213,10 @@ export async function run(options: Options, progress: (text: string) => void): P
   const labels = ids.flatMap(plansFor).map((plan) => plan.label);
   progress(`making accounts on ${options.network}`);
   const names = labels.flatMap((label) => PEOPLE.map((person) => `${label}.${person}`));
-  const accounts = await makeAccounts(net, names);
+  // The first call of a contract may pay months of rent for its code, and GOOD makes that call.
+  const accounts = await makeAccounts(net, names, (name) =>
+    name.startsWith("GOOD.") ? "500" : "50",
+  );
   const people = (label: string) =>
     Object.fromEntries(PEOPLE.map((person) => [person, accounts[`${label}.${person}`]])) as People;
 

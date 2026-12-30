@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { loadAdapter, specOf } from "../src/adapter.ts";
 import { adapterText } from "../src/init.ts";
 import { PEOPLE, type People, payeesNamed } from "../src/lane.ts";
-import { NetworkError } from "../src/net.ts";
+import { NetworkError, unanswered } from "../src/net.ts";
 import {
   exitCode,
   jsonText,
@@ -89,6 +89,16 @@ describe("a run on the fake network", () => {
     expect(summary(outcome).NOTRUST).toBe("FAIL K2");
     expect(exitCode(outcome)).toBe(3);
     expect(tableText(report(outcome))).toContain("1 could not be tested.");
+  });
+
+  it("does not blame the adapter or the network when an account runs out of XLM", async () => {
+    const network = () => unanswered("result: tx_insufficient_balance");
+    const outcome = await run("careful", { network });
+    expect(exitCode(outcome)).toBe(2);
+    const table = tableText(report(outcome));
+    expect(table).toContain("GOOD could not be tested");
+    expect(table).toContain("ran out of test XLM");
+    expect(table).not.toContain(NOT_WORKING);
   });
 
   it("asks again when a read gets no answer", async () => {

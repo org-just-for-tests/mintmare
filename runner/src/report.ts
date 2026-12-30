@@ -76,6 +76,8 @@ export function tableText(report: Report): string {
   if (!report.controlPassed) {
     const good = rows.find((row) => row.id === "GOOD");
     if (good?.network) out.push("The network gave no answer, so nothing was judged.");
+    else if (good?.verdict === "ERROR")
+      out.push("GOOD could not be tested, so nothing was judged.");
     else out.push(NOT_WORKING);
     if (good) out.push("", line(good));
   } else {

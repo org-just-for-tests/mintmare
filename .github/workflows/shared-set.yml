@@ -1,0 +1,32 @@
+# Keeps the shared public set on testnet alive, and deploys it again after a testnet reset.
+name: shared-set
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shared-set
+
+jobs:
+  keep-alive:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: runner/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: runner/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+        working-directory: runner
+      - run: node shared/deploy.ts
+        env:
+          MINTMARE_SHARED_SECRET: ${{ secrets.MINTMARE_SHARED_SECRET }}

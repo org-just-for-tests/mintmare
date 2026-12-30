@@ -1,0 +1,63 @@
+# Soroban-escrow/escrow-contracts, contracts/bounty_escrow. Copy to the root of that repository, then build.
+name = "bounty_escrow"
+wasm = "target/wasm32v1-none/release/bounty_escrow.wasm"
+amount = "1000"                       # whole tokens; the runner adds the decimals (DECIMALS: see 9.3)
+
+[[setup]]
+fn = "init"
+as = "admin"
+[setup.args.params]
+admin = "{admin}"
+relayer = "{extra1}"
+arbiter = "{extra2}"
+treasury = "{extra3}"
+fee_bps = 0
+grace_secs = "0"
+min_duration_secs = "1"
+max_duration_secs = "86400"
+
+[[setup]]
+fn = "set_token"
+as = "admin"
+[setup.args]                          # fee_bps is optional in the contract, so it is left out
+admin = "{admin}"
+token = "{token}"
+min = "1"
+max = "{amount*10}"
+
+[deposit]
+fn = "fund_bounty"
+as = "payer"
+save = "id"                           # keep the return value as {id}
+[deposit.args.params]
+maintainer = "{payer}"
+repo_id = "1"
+issue = "1"
+token = "{token}"
+amount = "{amount}"
+deadline = "{now+3600}"
+relayer_allowed = false
+
+[payout]
+fn = "release_split"
+as = "payer"
+[payout.args]
+caller = "{payer}"
+bounty_id = "{id}"
+winners = [
+  { winner = "{first}", share_bps = 5000 },
+  { winner = "{second}", share_bps = 5000 },
+]
+
+[claim]
+fn = "claim"
+as = "claimer"
+[claim.args]
+winner = "{claimer}"
+bounty_id = "{id}"
+
+[books]                               # what the contract believes it holds
+fn = "token_balance"
+pick = 1                              # returns (real, expected); we want expected
+[books.args]
+token = "{token}"

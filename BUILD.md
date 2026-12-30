@@ -114,7 +114,7 @@ A **trustline** is an account's opt-in to hold an asset. Contracts do not need o
 |---|---|
 | soroban-sdk | 30.1.0 |
 | stellar-cli | 30.1.0. SDK 30 contracts must be built with version 30 or newer. **Your Windows PC has 28.1.0** |
-| @stellar/stellar-sdk | 17.5.0, needs Node 22.12 or newer |
+| @stellar/stellar-sdk | 17.5.0, needs Node 22.12 or newer. Building the runner and running its scripts needs 22.18 (tsup 9.0.0, and Node running TypeScript) |
 | Rust | 1.99.1 with the `wasm32v1-none` target. Your PC has 1.100.0 and the target. `rust-toolchain.toml` pins 1.99.1, and rustup downloads it on first use |
 | Testnet RPC | `https://soroban-testnet.stellar.org` |
 | Testnet passphrase | `Test SDF Network ; September 2015` |
@@ -245,7 +245,8 @@ All three are public, with a README and the licence.
 mintmare/
   BUILD.md  CLAUDE.md  README.md  LICENSE  SECURITY.md  CHANGELOG.md
   runner/
-    package.json  tsconfig.json
+    package.json  tsconfig.json  biome.json
+    scripts/freeze.ts  # the M1 gate, on testnet
     src/
       cli.ts
       net.ts           # networks, mainnet block, send, call
@@ -257,7 +258,8 @@ mintmare/
       checks.ts        # K1 to K6
       report.ts        # table, JSON
     wasm/{oddcoin.wasm,desk.wasm,manifest.json}
-    test/fixtures/     # the two example escrows as WASM
+    test/fixtures/     # the probe and the two example escrows as WASM, with manifest.json
+    test/net/          # tests that need a network: pnpm test:net
   adapters/{bounty-escrow,sororail-escrow,group-buy}.toml
   shared/{deploy.ts,registry.json}
   docs/results/
@@ -271,6 +273,7 @@ mintmare-contracts/
     desk/             src/{lib,test}.rs
     example-careless/ src/{lib,test}.rs
     example-careful/  src/{lib,test}.rs
+    probe/            src/{lib,test}.rs   # test contract for the runner's `call`
   .github/workflows/ci.yml
 
 mintmare-testkit/
@@ -647,86 +650,38 @@ The testkit uses `soroban-sdk` 30.1.0. A project on an older SDK cannot pass its
 
 ## 9. The runner
 
-### 9.1 Core calls (type-checked against the SDK, not yet run. `call` was changed on 30 December 2026 and has not been type-checked since)
+### 9.1 Core calls (run on testnet on 30 December 2026)
 
-```ts
-import {
-  Asset, AuthClawbackEnabledFlag, AuthRequiredFlag, AuthRevocableFlag, type AuthFlag,
-  Keypair, Networks, Operation, TransactionBuilder, contract, rpc, type xdr,
-} from "@stellar/stellar-sdk";
+The code is in `runner/src/net.ts`, the one place that touches the network.
 
-export interface Net { rpcUrl: string; networkPassphrase: string }
+| Function | What it does |
+|---|---|
+| `assertNotMainnet` | Throws for the public passphrase. Every way to the network goes through it before anything is sent |
+| `send` | Sends one transaction and waits for it. Contract transactions are simulated first |
+| `deploy` | Uploads a WASM file, deploys one copy with `contract.Client.deploy`, returns its address |
+| `call` | Calls any function by name. Argument types come from the contract itself |
 
-export function assertNotMainnet(net: Net) {
-  if (net.networkPassphrase === Networks.PUBLIC) throw new Error("Mintmare never runs on mainnet.");
-}
+**How a call ends**
 
-/** Sends one transaction and waits for the result. Contract transactions are simulated first. */
-export async function send(net: Net, ops: xdr.Operation[], signers: [Keypair, ...Keypair[]], isContractCall = false) {
-  assertNotMainnet(net);
-  const server = new rpc.Server(net.rpcUrl, { allowHttp: net.rpcUrl.startsWith("http://localhost") });
-  const source = await server.getAccount(signers[0].publicKey());
-  const builder = new TransactionBuilder(source, { fee: "1000000", networkPassphrase: net.networkPassphrase });
-  for (const op of ops) builder.addOperation(op);
-  let tx = builder.setTimeout(60).build();
-  if (isContractCall) tx = await server.prepareTransaction(tx);
-  tx.sign(...signers);
-  const sent = await server.sendTransaction(tx);
-  if (sent.status === "ERROR") throw new Error(`rejected: ${sent.hash}`);
-  const done = await server.pollTransaction(sent.hash);
-  if (done.status !== "SUCCESS") throw new Error(`failed: ${sent.hash} ${done.status}`);
-  return done;
-}
+| What happened | What `call` does |
+|---|---|
+| Success | Returns `{ ok: true, value }`. A `Result` success is unwrapped. A call that was sent also has `hash` |
+| The contract or the token refused | Returns `{ ok: false, message, code }`. This is a normal result |
+| The network gave no answer | Throws `NetworkError`. It is ERROR, never FAIL |
+| Unknown function, wrong argument type | Throws as it is. It is the caller's mistake |
 
-export const FLAGS = {
-  FROZEN: AuthRevocableFlag,
-  CLAWBACK: (AuthRevocableFlag | AuthClawbackEnabledFlag) as AuthFlag,
-  GATED: (AuthRequiredFlag | AuthRevocableFlag) as AuthFlag,
-};
+**What the SDK (17.5.0) does that shaped this**
 
-/** Flags first, then the asset contract. The order matters for clawback. */
-export async function makeClassic(net: Net, issuer: Keypair, code: string, flags?: AuthFlag) {
-  const asset = new Asset(code, issuer.publicKey());
-  if (flags) await send(net, [Operation.setOptions({ setFlags: flags })], [issuer]);
-  await send(net, [Operation.createStellarAssetContract({ asset })], [issuer], true);
-  return { asset, contractId: asset.contractId(net.networkPassphrase) };
-}
-
-export type CallResult = { ok: true; value: unknown } | { ok: false; message: string };
-
-/** Functions that return a Rust `Result` give an Ok or Err object. Turn both into a CallResult. */
-function unwrap(result: unknown): CallResult {
-  if (result instanceof contract.Err) return { ok: false, message: result.error.message };
-  if (result instanceof contract.Ok) return { ok: true, value: result.value };
-  return { ok: true, value: result };
-}
-
-/** Calls any contract function by name. Argument types come from the contract itself. */
-export async function call(
-  net: Net, contractId: string, signer: Keypair, fn: string, args: Record<string, unknown>,
-): Promise<CallResult> {
-  assertNotMainnet(net);
-  const client = await contract.Client.from({
-    ...net,
-    contractId,
-    allowHttp: net.rpcUrl.startsWith("http://localhost"),
-    publicKey: signer.publicKey(),
-    ...contract.basicNodeSigner(signer, net.networkPassphrase),
-  });
-  const tx = await contract.Client.invoke(client, fn, args);
-  const simulated = unwrap(tx.result); // an error the contract declares is returned here, not thrown
-  if (!simulated.ok || tx.isReadCall) return simulated;
-  const sent = await tx.signAndSend();
-  return unwrap(sent.result);
-}
-```
-
-- A custom token or your contract is deployed with `contract.Client.deploy(constructorArgs, { wasmHash, ... })` after one upload with `Operation.uploadContractWasm`.
-- If a call needs a second person's signature, `tx.needsNonInvokerSigningBy()` lists them and `tx.signAuthEntries()` signs. Sign for actors the runner created; anyone else is an adapter error.
+- Classic assets are made by `makeClassic` in `runner/src/assets.ts`: flags first, then the asset contract. The order matters for clawback. The flags for each asset are in sections 2.3 and 5.
+- A custom token or your contract is deployed after one upload with `Operation.uploadContractWasm`.
 - A read-only call has nothing to send. Use the simulated result.
-- **A failed call can look like a success.** In SDK 17.5.0, `tx.result` *returns* an `Err` object, without throwing, when the error number is one your contract declares. Any other failure throws. A success from a function that returns a `Result` is an `Ok` object, so unwrap it before saving it as `{id}`. Only `call` may read `.result`.
+- **A failed call can look like a success.** `tx.result` *returns* an `Err` object, without throwing, when the error number is one your contract declares. Any other failure throws. A success from a function that returns a `Result` is an `Ok` object. Only `call` may read `.result`.
+- The message inside that `Err` is only the error's doc comment, which may be empty. `call` takes the number and the report from the simulation instead.
+- A transaction can be accepted and still fail. Read its status before its result.
+- The single issuer flags are typed as plain numbers, so passing one as `AuthFlag` needs a cast.
 - **Do not trust the error's name for K6.** The SDK looks up the number in **your contract's** error list, whichever contract raised it. A token's error 10 can be shown as your contract's error 10. Find the contract that raised it in the simulation's diagnostic events.
-- `lane.ts` sorts thrown errors into two kinds: the contract call failed (a normal result), or the network failed (ERROR).
+- **`code` alone cannot say who refused**, for the same reason.
+- If a call needs a second person's signature, `tx.needsNonInvokerSigningBy()` lists them and `tx.signAuthEntries()` signs. Sign for actors the runner created; anyone else is an adapter error. Not written yet: M5 needs it.
 
 ### 9.2 Accounts
 
@@ -979,7 +934,8 @@ Commit after each task, not after each milestone.
 - [ ] `net.ts` and `accounts.ts`. A script that funds an account, makes a FROZEN asset, opts in a user, mints, freezes, and shows that a transfer fails with error 11.
 - [ ] The mainnet block, with a test.
 - [ ] Four tests of `call`: a declared contract error, an error raised by the token, a success that returns a `Result`, and a network failure. The first two must come out as failed calls, the third as a plain value, the last as ERROR.
-- **Gate:** the script works on testnet twice in a row. If section 9.1 is wrong anywhere, fix this file first.
+- The four tests need a contract of our own: `probe`, in `mintmare-contracts`, with its WASM and SHA-256 in `runner/test/fixtures`. Building it needs stellar-cli 30.1.0 (section 17), one milestone earlier than the rest.
+- **Gate:** `pnpm gate:m1` works on testnet twice in a row, and `pnpm test:net` passes. CI does not run either: they depend on testnet and its faucet. If section 9.1 is wrong anywhere, fix this file first.
 
 ### M2. OddCoin and the examples
 - [ ] In `mintmare-contracts`: OddCoin with events and storage lifetime, both example escrows, Desk.
@@ -1078,6 +1034,8 @@ mintmare-testkit:      cargo fmt --check | cargo clippy --all-targets -- -D warn
   ```powershell
   cargo install --locked --force stellar-cli@30.1.0
   ```
+
+  If this fails with `can't find crate for std`, your `stable` toolchain is missing its standard library (seen on 30 December 2026). Use `cargo +1.100.0 install --locked --force stellar-cli@30.1.0` instead.
 
   Then open a new terminal and check that `stellar --version` says 30.1.0. `winget` also has 30.1.0 (`Stellar.StellarCLI`), but remove the old copy first if you use it.
 

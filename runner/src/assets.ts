@@ -136,7 +136,7 @@ export async function gated(net: Net, roles: Roles): Promise<TestAsset> {
   return made.asset;
 }
 
-type Behaviour = { tag: "Normal" | "Noop" | "Trap" } | { tag: "Fee"; values: [number] };
+export type Behaviour = { tag: "Normal" | "Noop" | "Trap" } | { tag: "Fee"; values: [number] };
 
 const oddCoinWasm = () => readFileSync(new URL("../wasm/oddcoin.wasm", import.meta.url));
 

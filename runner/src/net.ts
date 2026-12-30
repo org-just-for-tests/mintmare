@@ -1,14 +1,18 @@
 // The one place that talks to the network.
 import {
+  Address,
+  Contract,
   contract,
-  type Keypair,
+  hash,
+  Keypair,
   Networks,
   Operation,
   rpc,
+  SorobanDataBuilder,
   StrKey,
   scValToNative,
   TransactionBuilder,
-  type xdr,
+  xdr,
 } from "@stellar/stellar-sdk";
 
 export interface Net {
@@ -126,17 +130,21 @@ export async function send(
       tx = rpc.assembleTransaction(tx, simulation).build();
     }
     tx.sign(...signers);
-    const sent = await server.sendTransaction(tx);
-    if (sent.status !== "PENDING") {
-      const code = sent.errorResult?.result.type ?? "";
-      throw unanswered(`not accepted (${sent.status} ${code}): ${sent.hash}`);
-    }
-    const done = await server.pollTransaction(sent.hash);
-    if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
-      throw new NetworkError(`transaction ${done.status}: ${sent.hash}`);
-    }
-    return done;
+    return submit(server, tx);
   });
+}
+
+async function submit(server: rpc.Server, tx: Parameters<rpc.Server["sendTransaction"]>[0]) {
+  const sent = await server.sendTransaction(tx);
+  if (sent.status !== "PENDING") {
+    const code = sent.errorResult?.result.type ?? "";
+    throw unanswered(`not accepted (${sent.status} ${code}): ${sent.hash}`);
+  }
+  const done = await server.pollTransaction(sent.hash);
+  if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
+    throw new NetworkError(`transaction ${done.status}: ${sent.hash}`);
+  }
+  return done;
 }
 
 const signing = (net: Net, signer: Keypair) => ({
@@ -161,11 +169,13 @@ export async function deployCopy(
   wasmHash: string,
   signer: Keypair,
   constructorArgs: Record<string, unknown> | null = null,
+  salt?: Uint8Array,
 ): Promise<string> {
   return online(async () => {
     const tx = await contract.Client.deploy(constructorArgs, {
       ...signing(net, signer),
       wasmHash,
+      ...(salt && { salt }),
     });
     const sent = await tx.signAndSend();
     return (sent.result as contract.Client).options.contractId;
@@ -263,3 +273,100 @@ export async function call(
     return { ok: false, message: error.message, code: error.code, raisedBy: error.raisedBy };
   }
 }
+
+/** The address a contract gets from this deployer and salt, worked out with no network. */
+export function contractIdFor(net: Net, deployer: string, salt: Uint8Array): string {
+  const preimage = xdr.HashIdPreimage.envelopeTypeContractId(
+    new xdr.HashIdPreimageContractId({
+      networkId: hash(Buffer.from(net.networkPassphrase)),
+      contractIdPreimage: xdr.ContractIdPreimage.contractIdPreimageFromAddress(
+        new xdr.ContractIdPreimageFromAddress({
+          address: Address.fromString(deployer).toScAddress(),
+          salt,
+        }),
+      ),
+    }),
+  );
+  return StrKey.encodeContract(hash(preimage.toXdr()));
+}
+
+export const accountKey = (publicKey: string) =>
+  xdr.LedgerKey.account(
+    new xdr.LedgerKeyAccount({ accountId: Keypair.fromPublicKey(publicKey).xdrAccountId() }),
+  );
+export const contractKey = (contractId: string) => new Contract(contractId).getFootprint();
+export const codeKey = (wasmHash: Uint8Array) =>
+  xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash: wasmHash }));
+
+export interface Entry {
+  key: xdr.LedgerKey;
+  /** `archived` entries are still there, and must be restored before they can be used. */
+  state: "live" | "archived" | "missing";
+  /** For a contract made from WASM, the hash of its code. */
+  wasmHash?: Uint8Array;
+}
+
+/** What the ledger holds under each key, in the same order. */
+export async function lookUp(net: Net, keys: readonly xdr.LedgerKey[]): Promise<Entry[]> {
+  const server = rpcServer(net);
+  const found = await online(() => server.getLedgerEntries(...keys));
+  const byKey = new Map(found.entries.map((entry) => [entry.key.toXdr("base64"), entry]));
+  return keys.map((key) => {
+    const entry = byKey.get(key.toXdr("base64"));
+    if (!entry) return { key, state: "missing" };
+    const until = entry.liveUntilLedgerSeq;
+    const state = until !== undefined && until < found.latestLedger ? "archived" : "live";
+    const executable =
+      entry.val.type === "contractData" && entry.val.contractData.val.type === "scvContractInstance"
+        ? entry.val.contractData.val.instance.executable
+        : undefined;
+    return {
+      key,
+      state,
+      ...(executable?.type === "contractExecutableWasm" && {
+        wasmHash: executable.wasmHash.value,
+      }),
+    };
+  });
+}
+
+/** One operation on the lifetime of ledger entries. */
+async function lifetime(
+  net: Net,
+  op: xdr.Operation,
+  data: SorobanDataBuilder,
+  signer: Keypair,
+): Promise<void> {
+  const server = rpcServer(net);
+  await online(async () => {
+    const source = await server.getAccount(signer.publicKey());
+    const tx = new TransactionBuilder(source, {
+      fee: "1000000",
+      networkPassphrase: net.networkPassphrase,
+    })
+      .addOperation(op)
+      .setSorobanData(data.build())
+      .setTimeout(60)
+      .build();
+    const prepared = await server.prepareTransaction(tx);
+    prepared.sign(signer);
+    await submit(server, prepared);
+  });
+}
+
+/** Keeps entries alive for at least this many ledgers more. Anyone may pay for it. */
+export const extend = (net: Net, keys: xdr.LedgerKey[], ledgers: number, signer: Keypair) =>
+  lifetime(
+    net,
+    Operation.extendFootprintTtl({ extendTo: ledgers }),
+    new SorobanDataBuilder().setReadOnly(keys),
+    signer,
+  );
+
+export const restore = (net: Net, keys: xdr.LedgerKey[], signer: Keypair) =>
+  lifetime(
+    net,
+    Operation.restoreFootprint({}),
+    new SorobanDataBuilder().setReadWrite(keys),
+    signer,
+  );

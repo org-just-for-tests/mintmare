@@ -981,6 +981,13 @@ Both are Apache-2.0. Build each from its own repository with its own toolchain, 
 
 These are predictions from reading the code. Confirm each FAIL by hand before telling anyone.
 
+**`sororail-escrow` is tested from a patched local copy** (decided 30 December 2026). At its current commit, `41458c6`, it does not compile: the contract has two functions called `is_fundable`. Their own CI fails on that commit. In a local copy only:
+
+- rename the private `fn is_fundable(escrow, now)` to `fundable_at`, in its definition and its two calls. This changes no behaviour;
+- build with `cargo build -p sororail-escrow --target wasm32v1-none --release --locked` and `RUSTFLAGS="--cap-lints=warn"`, because their lint settings turn missing documentation in code that an SDK macro generates into an error.
+
+Every result for it must say both. Nothing is changed in their repository, and no patch is sent to them.
+
 **Moved to after 0.1: `group_buy`** (`SorobanPool/sorobanpool-contracts`, SDK 28.0.0). It was to be the third. Read on 30 December 2026, it does not fit "one payer deposits, two people are paid":
 
 - It gets its token from a separate `config` contract and calls `registry`, `reputation` and `supplier_bond`. All of them have to be deployed and linked, and the organizer and supplier registered and verified.

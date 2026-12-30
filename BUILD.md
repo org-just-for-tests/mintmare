@@ -132,7 +132,7 @@ A **trustline** is an account's opt-in to hold an asset. Contracts do not need o
 - A command that deploys fresh copies of your contract for each one, runs deposit and payout, and prints PASS, FAIL, NOTE, SKIP or ERROR with numbers.
 - A small settings file (an "adapter") that says how to call your contract. No code needed.
 - Testnet and local network.
-- Ready adapters for three real open-source contracts.
+- Ready adapters for two real open-source contracts.
 - A shared public set of the same tokens on testnet, for trying by hand.
 - A GitHub Actions example.
 - `mintmare-testkit`, a Rust library with `GOOD`, `FROZEN`, `FEE` and `NOOP` for unit tests with no network.
@@ -146,13 +146,14 @@ A **trustline** is an account's opt-in to hold an asset. Contracts do not need o
 - No hostile price oracles or fake contracts. Tokens only.
 - No testkit behaviours beyond those four. The other five come in 0.2 (section 20).
 - No automatic issues on other people's repositories.
+- No contracts that need others deployed beside them, or that take deposits from several people (section 20).
 
 ### Definition of done
 
 - [ ] The control passes on all adapters. If it does not, the adapter is wrong.
 - [ ] The careless example fails and the careful example passes, exactly as in section 12.
 - [ ] Two runs in a row give the same verdicts.
-- [ ] The three real adapters work, and every FAIL was confirmed by hand.
+- [ ] The two real adapters work, and every FAIL was confirmed by hand.
 - [ ] The testkit's four behaviours give the outcomes in section 12 for both examples.
 - [ ] A person who did not build it writes an adapter for their own contract in under 30 minutes.
 
@@ -168,7 +169,7 @@ A **trustline** is an account's opt-in to hold an asset. Contracts do not need o
 | Fresh contract per behaviour and payee order | Upload the WASM once, deploy it 20 times: 8 ids x 2 payee orders, plus `DECIMALS` x 2 orders x 2 decimal settings. A contract that pays one person needs 10 | No leftovers between tests |
 | Runner | TypeScript command, `npx mintmare` | The JavaScript SDK reads argument types from your contract itself |
 | Adapter format | TOML | Rust developers already know it |
-| Licence | Apache-2.0 | Same as the first three test projects |
+| Licence | Apache-2.0 | Same as the first two test projects |
 | Three repositories | `mintmare`, `mintmare-contracts`, `mintmare-testkit`, in the `mintmare` GitHub organisation | Each has its own code and language setup |
 | Adapters | They stay in `mintmare`, next to the runner | They are short settings files and change with the adapter format |
 | Contracts into the runner | Built WASM files are copied into `mintmare`, with a manifest of source tag, commit and SHA-256 | CI needs no access to another repository, and the hash shows what was shipped |
@@ -262,7 +263,7 @@ mintmare/
     wasm/{oddcoin.wasm,desk.wasm,manifest.json}
     test/fixtures/     # the probe, shapes and the two example escrows as WASM, with manifest.json
     test/net/          # tests that need a network: pnpm test:net
-  adapters/{bounty-escrow,sororail-escrow,group-buy}.toml
+  adapters/{bounty-escrow,sororail-escrow}.toml
   shared/{deploy.ts,registry.json}
   docs/results/
   .github/workflows/{ci,shared-set}.yml
@@ -653,7 +654,7 @@ Not yet designed in code, compiled or tested. M5b starts by proposing the public
 
 It gives a Rust test each bad token inside the simulated ledger. For every behaviour it offers: make the token, mint to an address, start the trouble, end the trouble, and read a balance. `FROZEN` uses the built-in asset contract with issuer flags. `FEE` and `NOOP` use `OddCoin`. `GOOD` is the control.
 
-The testkit uses `soroban-sdk` 30.1.0. A project on an older SDK cannot pass its own `Env` to it, and none of the three contracts in section 13 is on 30. Those projects use the runner, which takes a WASM file.
+The testkit uses `soroban-sdk` 30.1.0. A project on an older SDK cannot pass its own `Env` to it, and none of the contracts in section 13 is on 30. Those projects use the runner, which takes a WASM file.
 
 ---
 
@@ -924,17 +925,23 @@ These are the runner's own test. The contract behaviour behind these rows was pr
 
 ---
 
-## 13. The first three real contracts
+## 13. The first two real contracts
 
-All three are Apache-2.0. Build each from its own repository with its own toolchain, and pass the WASM file to the runner.
+Both are Apache-2.0. Build each from its own repository with its own toolchain, and pass the WASM file to the runner.
 
 | Adapter | Contract | What to look for |
 |---|---|---|
 | `bounty-escrow` | `Soroban-escrow/escrow-contracts`, `contracts/bounty_escrow`, SDK 29.0.1 | Payouts already save failed shares, so NOTRUST and FROZEN should pass. FEE and NOOP **should fail K1**, for the reason in section 1 |
 | `sororail-escrow` | `Sororail/sororail-contracts`, `contracts/escrow`, SDK 27.0.6 | `fund` compares balances before and after, so FEE should pass. `release` pays directly with no fallback, so NOTRUST may fail K2 or K3. It pays one person, so K2 is not used |
-| `group-buy` | `SorobanPool/sorobanpool-contracts`, `contracts/group_buy`, SDK 28.0.0 | Has `escrow_invariant(pool_id)`, which is ideal for `books`. Refunds to many people are the interesting path |
 
 These are predictions from reading the code. Confirm each FAIL by hand before telling anyone.
+
+**Moved to after 0.1: `group_buy`** (`SorobanPool/sorobanpool-contracts`, SDK 28.0.0). It was to be the third. Read on 30 December 2026, it does not fit "one payer deposits, two people are paid":
+
+- It gets its token from a separate `config` contract and calls `registry`, `reputation` and `supplier_bond`. All of them have to be deployed and linked, and the organizer and supplier registered and verified.
+- Each member pays in their own share and is refunded it. That is several deposits, not one.
+
+It is still worth testing: refunds to many people are an interesting path.
 
 **Reporting a problem.** Tell the maintainers first. If real users' money could be at risk on mainnet, use their private security contact, not a public issue. The missing check in section 1 was public in an issue already, so a normal issue or pull request is fine.
 
@@ -973,7 +980,7 @@ Commit after each task, not after each milestone.
 ### M4. Adapter
 - [ ] Read, check, placeholders, `coerce.ts`, `mintmare init`.
 - [ ] Tests for every rule in section 10, including a number above 2^53.
-- [ ] `coerce.ts` must handle the types the examples and the three real adapters use. Any other type can wait until after 0.1, and must stop the run with "not supported yet".
+- [ ] `coerce.ts` must handle the types the examples and the two real adapters use. Any other type can wait until after 0.1, and must stop the run with "not supported yet".
 - **Gate:** `mintmare init` on both examples gives a file that needs only small edits.
 
 ### M5. Lanes, checks, report
@@ -987,7 +994,7 @@ Commit after each task, not after each milestone.
 - [ ] `GOOD`, `FROZEN`, `FEE` and `NOOP`, with tests against both example escrows (dev-dependencies from `mintmare-contracts`; this has not been tried).
 - **Gate:** `cargo test` in `mintmare-testkit`. For those four, the two examples behave as in section 12.
 
-### M6. Three real contracts
+### M6. Two real contracts
 - [ ] The adapters in section 13. Confirm every FAIL by hand.
 - **Gate:** a short results file in `docs/results/`, with commits and transaction links.
 
@@ -1072,7 +1079,7 @@ mintmare-testkit:      cargo fmt --check | cargo clippy --all-targets -- -D warn
 ## 18. Launch
 
 1. Fix the missing check in the bounty escrow first. "This tool found a fix that a merge had deleted" is the best possible introduction.
-2. Post the results for three contracts, with their maintainers' agreement.
+2. Post the results for two contracts, with their maintainers' agreement.
 3. Offer to write the adapter for five teams. Each adapter teaches you what the format is missing.
 
 **How you will know it is working:** a team you do not know adds it to their CI.
@@ -1094,7 +1101,7 @@ mintmare-testkit:      cargo fmt --check | cargo clippy --all-targets -- -D warn
 | The testkit only fits projects on `soroban-sdk` 30 | Say so in its README. The runner works with any WASM file |
 | The three repositories drift apart | Pinned commit, WASM manifest with hashes, and one `BUILD.md` |
 
-**Not checked for this document:** the runner on a real network, run time, how many lanes the public RPC allows at once, and results for the three real contracts.
+**Not checked for this document:** the runner on a real network, run time, how many lanes the public RPC allows at once, and results for the two real contracts.
 
 ---
 
@@ -1105,5 +1112,5 @@ mintmare-testkit:      cargo fmt --check | cargo clippy --all-targets -- -D warn
 | 0.2 | The other testkit behaviours (`NOTRUST`, `CLAWBACK`, `GATED`, `DECIMALS`, `TRAP`), then `OddCoin` and the testkit on crates.io |
 | 0.3 | The refund path: what if the **payer** is frozen or closed their trustline? |
 | 0.4 | More behaviours: balances that change by themselves, a token that starts lying after the deposit, very large amounts |
-| 0.5 | Lending and pool adapters with several deposits, to show who loses after a clawback |
+| 0.5 | Lending and pool adapters with several deposits, to show who loses after a clawback. Adapters that deploy helper contracts first. Then `group_buy` (section 13) |
 | 1.0 | A public results page, only for projects that agree |

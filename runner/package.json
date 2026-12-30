@@ -1,0 +1,38 @@
+{
+  "name": "mintmare",
+  "version": "0.1.0",
+  "description": "Throw misbehaving Stellar tokens at your smart contract.",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "mintmare": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "packageManager": "pnpm@10.5.2",
+  "scripts": {
+    "lint": "biome ci .",
+    "format": "biome check --write .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "tsup src/cli.ts --format esm --target node22 --clean"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "17.5.0",
+    "commander": "15.1.0",
+    "smol-toml": "1.9.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "@types/node": "22.20.8",
+    "tsup": "9.0.0",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
+  }
+}

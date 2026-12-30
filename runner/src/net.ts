@@ -5,6 +5,8 @@ import {
   Networks,
   Operation,
   rpc,
+  StrKey,
+  scValToNative,
   TransactionBuilder,
   type xdr,
 } from "@stellar/stellar-sdk";
@@ -37,11 +39,27 @@ export class ContractFailure extends Error {
   override name = "ContractFailure";
   /** The first contract error number in the message. It may be the token's, not your contract's. */
   readonly code: number | undefined;
+  /** The contract that raised that error, which is the token as often as the one called. */
+  readonly raisedBy: string | undefined;
 
-  constructor(message: string) {
+  constructor(message: string, events?: readonly xdr.DiagnosticEvent[]) {
     super(message);
     this.code = contractErrorCode(message);
+    this.raisedBy = whoRaised(events, this.code);
   }
+}
+
+/** The oldest diagnostic event with this error number is from whoever raised it first. */
+function whoRaised(
+  events: readonly xdr.DiagnosticEvent[] | undefined,
+  code: number | undefined,
+): string | undefined {
+  for (const { event } of events ?? []) {
+    const [kind, error] = event.body.value.topics.map((topic) => scValToNative(topic));
+    if (kind !== "error" || error?.code !== code || !event.contractId) continue;
+    return StrKey.encodeContract(Buffer.from(event.contractId.value));
+  }
+  return undefined;
 }
 
 export function contractErrorCode(message: string): number | undefined {
@@ -53,7 +71,7 @@ export function assertNotMainnet(net: Net): void {
   if (net.networkPassphrase === Networks.PUBLIC) throw new Error("Mintmare never runs on mainnet.");
 }
 
-const allowHttp = (net: Net) => net.rpcUrl.startsWith("http://localhost");
+const allowHttp = (net: Net) => /^http:\/\/(localhost|127\.0\.0\.1)[:/]/.test(net.rpcUrl);
 
 export function rpcServer(net: Net): rpc.Server {
   assertNotMainnet(net);
@@ -92,7 +110,9 @@ export async function send(
     let tx = builder.setTimeout(60).build();
     if (isContractCall) {
       const simulation = await server.simulateTransaction(tx);
-      if (rpc.Api.isSimulationError(simulation)) throw new ContractFailure(simulation.error);
+      if (rpc.Api.isSimulationError(simulation)) {
+        throw new ContractFailure(simulation.error, simulation.events);
+      }
       tx = rpc.assembleTransaction(tx, simulation).build();
     }
     tx.sign(...signers);
@@ -117,6 +137,31 @@ const signing = (net: Net, signer: Keypair) => ({
   ...contract.basicNodeSigner(signer, net.networkPassphrase),
 });
 
+/** Uploads a WASM file once, for any number of copies. Returns its hash. */
+export async function upload(net: Net, wasm: Uint8Array, signer: Keypair): Promise<string> {
+  const upload = await send(net, [Operation.uploadContractWasm({ wasm })], [signer], true);
+  const wasmHash = upload.returnValue;
+  if (wasmHash?.type !== "scvBytes") throw new NetworkError("the upload returned no hash");
+  return Buffer.from(wasmHash.value.value).toString("hex");
+}
+
+/** Deploys one fresh copy of uploaded WASM. Returns its address. */
+export async function deployCopy(
+  net: Net,
+  wasmHash: string,
+  signer: Keypair,
+  constructorArgs: Record<string, unknown> | null = null,
+): Promise<string> {
+  return online(async () => {
+    const tx = await contract.Client.deploy(constructorArgs, {
+      ...signing(net, signer),
+      wasmHash,
+    });
+    const sent = await tx.signAndSend();
+    return (sent.result as contract.Client).options.contractId;
+  });
+}
+
 /** Uploads the WASM and deploys one fresh copy. Returns its address. */
 export async function deploy(
   net: Net,
@@ -124,29 +169,42 @@ export async function deploy(
   signer: Keypair,
   constructorArgs: Record<string, unknown> | null = null,
 ): Promise<string> {
-  const upload = await send(net, [Operation.uploadContractWasm({ wasm })], [signer], true);
-  const wasmHash = upload.returnValue;
-  if (wasmHash?.type !== "scvBytes") throw new NetworkError("the upload returned no hash");
-  return online(async () => {
-    const tx = await contract.Client.deploy(constructorArgs, {
-      ...signing(net, signer),
-      wasmHash: Buffer.from(wasmHash.value.value).toString("hex"),
-    });
-    const sent = await tx.signAndSend();
-    return (sent.result as contract.Client).options.contractId;
-  });
+  return deployCopy(net, await upload(net, wasm, signer), signer, constructorArgs);
 }
 
 export type CallResult =
   | { ok: true; value: unknown; hash?: string }
-  | { ok: false; message: string; code: number | undefined };
+  | { ok: false; message: string; code: number | undefined; raisedBy: string | undefined };
 
 /** A function that returns a Rust `Result` gives an `Ok` object. Save the value inside it. */
 const plain = (result: unknown) => (result instanceof contract.Ok ? result.value : result);
 
+// Reading a contract's description takes two requests, so each client is kept.
+const clients = new Map<string, Promise<contract.Client>>();
+
+function clientFor(net: Net, contractId: string, signer: Keypair) {
+  const key = [net.rpcUrl, contractId, signer.publicKey()].join(" ");
+  let client = clients.get(key);
+  if (!client) {
+    client = contract.Client.from({ ...signing(net, signer), contractId });
+    clients.set(key, client);
+    client.catch(() => clients.delete(key));
+  }
+  return client;
+}
+
+/** A simulation that failed is the contract's answer, with who raised the error in its events. */
+function refusedInSimulation(tx: contract.AssembledTransaction<unknown>): void {
+  const simulation = tx.simulation;
+  if (simulation && rpc.Api.isSimulationError(simulation)) {
+    throw new ContractFailure(simulation.error, simulation.events);
+  }
+}
+
 /**
  * Calls any contract function by name. Argument types come from the contract itself.
- * A failed call is returned. A network problem is thrown as `NetworkError`.
+ * A failed call is returned. A network problem is thrown as `NetworkError`. `others` sign for
+ * anyone besides `signer` whose permission the call needs.
  */
 export async function call(
   net: Net,
@@ -154,23 +212,33 @@ export async function call(
   signer: Keypair,
   fn: string,
   args: Record<string, unknown>,
+  others: readonly Keypair[] = [],
 ): Promise<CallResult> {
   assertNotMainnet(net);
   try {
-    const client = await online(() =>
-      contract.Client.from({ ...signing(net, signer), contractId }),
-    );
+    const client = await online(() => clientFor(net, contractId, signer));
     // Wrong names or types are the caller's mistake, so they are thrown as they are.
     client.spec.funcArgsToScVals(fn, args);
     return await online(async (): Promise<CallResult> => {
       const tx = await contract.Client.invoke(client, fn, args);
+      refusedInSimulation(tx);
       // For an error number the contract declares, `result` returns an `Err` instead of throwing.
       const simulated: unknown = tx.result;
-      if (simulated instanceof contract.Err) {
-        const report = tx.simulation && "error" in tx.simulation ? tx.simulation.error : "";
-        throw new ContractFailure(report || simulated.error.message);
-      }
+      if (simulated instanceof contract.Err) throw new ContractFailure(simulated.error.message);
       if (tx.isReadCall) return { ok: true, value: plain(simulated) };
+      const needed = tx.needsNonInvokerSigningBy();
+      for (const address of needed) {
+        const other = others.find((one) => one.publicKey() === address);
+        if (!other) throw new Error(`${fn} needs a signature from ${address}, which is not ours.`);
+        await tx.signAuthEntries({
+          address,
+          ...contract.basicNodeSigner(other, net.networkPassphrase),
+        });
+      }
+      if (needed.length > 0) {
+        await tx.simulate();
+        refusedInSimulation(tx);
+      }
       const sent = await tx.signAndSend();
       const done = sent.getTransactionResponse;
       const hash = sent.sendTransactionResponse?.hash ?? "";
@@ -182,6 +250,6 @@ export async function call(
     });
   } catch (error) {
     if (!(error instanceof ContractFailure)) throw error;
-    return { ok: false, message: error.message, code: error.code };
+    return { ok: false, message: error.message, code: error.code, raisedBy: error.raisedBy };
   }
 }

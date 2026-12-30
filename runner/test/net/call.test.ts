@@ -70,6 +70,19 @@ describe("call", () => {
     await expect(freeze(false)).resolves.toMatchObject({ ok: true });
   });
 
+  it("signs for a second person, and says who raised an error", async () => {
+    const args = { token, from: friend.publicKey(), to: user.publicKey(), amount: 1n };
+    // `user` sends the transaction, and `friend` has to agree to their own money moving.
+    await expect(call(net, probe, user, "pass_on", args)).rejects.toThrow("needs a signature");
+    const signed = await call(net, probe, user, "pass_on", args, [friend]);
+    expect(signed).toMatchObject({ ok: true, value: 1n });
+    const tooMuch = { ...args, amount: 1000n * amount };
+    const byToken = await call(net, probe, user, "pass_on", tooMuch, [friend]);
+    expect(byToken).toMatchObject({ ok: false, code: 10, raisedBy: token });
+    const byProbe = await call(net, probe, user, "check", { amount: 1n, refuse: true });
+    expect(byProbe).toMatchObject({ ok: false, code: 1, raisedBy: probe });
+  });
+
   it("throws a network failure as ERROR", async () => {
     const gone = { ...net, rpcUrl: "http://localhost:1/rpc" };
     await expect(call(gone, probe, user, "check", { amount: 5n, refuse: false })).rejects.toThrow(

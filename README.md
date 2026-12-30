@@ -1,5 +1,9 @@
 # SoroRail — frontend
 
+> Copied from [Sororail/sororail-frontend](https://github.com/Sororail/sororail-frontend)
+> at commit `cb89272`, with its history. Original work by the Sororail contributors,
+> licensed under [Apache-2.0](LICENSE).
+
 The TypeScript half of [SoroRail](https://github.com/Sororail): the client SDK,
 the reference application, and the documentation site, in one pnpm workspace.
 

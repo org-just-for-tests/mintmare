@@ -15,9 +15,9 @@
   },
   "probe.wasm": {
     "source": "mintmare-contracts/contracts/probe",
-    "tag": "m2",
-    "commit": "be87d6eda6386e3ea44f4dab9bf7fdefc35984a7",
+    "tag": "m3",
+    "commit": "41a9b04c0205a2acd3505bdc442ddaade4fff601",
     "stellarCli": "30.1.0",
-    "sha256": "5b3d9326ee282c4b1e0a70eab889b573e3553e77b409af4cbf161708a5b0ce86"
+    "sha256": "8b5c02b0e25ffbd6b5ce2f91f227327c59b55041ea2373660a63d30eaa0dcb58"
   }
 }

@@ -247,7 +247,7 @@ mintmare/
   BUILD.md  CLAUDE.md  README.md  LICENSE  SECURITY.md  CHANGELOG.md
   runner/
     package.json  tsconfig.json  biome.json
-    scripts/freeze.ts  # the M1 gate, on testnet
+    scripts/           # freeze.ts (the M1 gate) and gate-m5.ts, on testnet
     src/
       cli.ts
       net.ts           # networks, mainnet block, send, call
@@ -260,8 +260,11 @@ mintmare/
       lane.ts          # one behaviour from start to finish
       checks.ts        # K1 to K6
       report.ts        # table, JSON
+      run.ts           # `mintmare run`: the lanes, three at a time
+      program.ts       # the commands
     wasm/{oddcoin.wasm,desk.wasm,manifest.json}
     test/fixtures/     # the probe, shapes and the two example escrows as WASM, with manifest.json
+    test/fake-chain.ts # the set and the two escrows in memory, for whole runs with no network
     test/net/          # tests that need a network: pnpm test:net
   adapters/{bounty-escrow,sororail-escrow}.toml
   shared/{deploy.ts,registry.json}
@@ -668,15 +671,15 @@ The code is in `runner/src/net.ts`, the one place that touches the network.
 |---|---|
 | `assertNotMainnet` | Throws for the public passphrase. Every way to the network goes through it before anything is sent |
 | `send` | Sends one transaction and waits for it. Contract transactions are simulated first |
-| `deploy` | Uploads a WASM file, deploys one copy with `contract.Client.deploy`, returns its address |
-| `call` | Calls any function by name. Argument types come from the contract itself |
+| `upload`, `deployCopy` | Uploads a WASM file once, then deploys each copy with `contract.Client.deploy`. `deploy` does both |
+| `call` | Calls any function by name. Argument types come from the contract itself. It takes the other keys that may have to sign |
 
 **How a call ends**
 
 | What happened | What `call` does |
 |---|---|
 | Success | Returns `{ ok: true, value }`. A `Result` success is unwrapped. A call that was sent also has `hash` |
-| The contract or the token refused | Returns `{ ok: false, message, code }`. This is a normal result |
+| The contract or the token refused | Returns `{ ok: false, message, code, raisedBy }`. This is a normal result. `raisedBy` is the contract that raised the error first |
 | The network gave no answer | Throws `NetworkError`. It is ERROR, never FAIL |
 | Unknown function, wrong argument type | Throws as it is. It is the caller's mistake |
 
@@ -691,14 +694,14 @@ The code is in `runner/src/net.ts`, the one place that touches the network.
 - The single issuer flags are typed as plain numbers, so passing one as `AuthFlag` needs a cast.
 - **Do not trust the error's name for K6.** The SDK looks up the number in **your contract's** error list, whichever contract raised it. A token's error 10 can be shown as your contract's error 10. Find the contract that raised it in the simulation's diagnostic events.
 - **`code` alone cannot say who refused**, for the same reason.
-- If a call needs a second person's signature, `tx.needsNonInvokerSigningBy()` lists them and `tx.signAuthEntries()` signs. Sign for actors the runner created; anyone else is an adapter error. Not written yet: M5 needs it.
+- If a call needs a second person's signature, `tx.needsNonInvokerSigningBy()` lists them and `tx.signAuthEntries()` signs. Sign for actors the runner created; anyone else is an adapter error. Then simulate again, and send.
 
 ### 9.2 Accounts
 
-1. Make one key and fund it from the faucet. Retry with growing waits on a rate limit.
+1. Make one key and fund it from the faucet, once for the whole run. Retry with growing waits on a rate limit.
 2. From it, create every other account with `createAccount` operations. This avoids about fifty faucet calls.
 3. Every lane has its own `issuer`, `payer`, `good`, `bad`, `admin` and four spare roles. Separate accounts also avoid sequence-number clashes between lanes.
-4. Keys live in memory only. `--keep` writes them to `.mintmare/` (ignored by git) for debugging.
+4. Keys live in memory only. `--keep` writes them to `.mintmare/keys.json` for debugging. The folder gets its own `.gitignore`, so git never sees it. No key is ever printed or put in the report.
 
 ### 9.3 One lane, step by step
 
@@ -713,6 +716,12 @@ The code is in `runner/src/net.ts`, the one place that touches the network.
 | 7 | **Trouble ends:** add the trustline, unfreeze, or switch back to `Normal` |
 | 8 | **Claim** if the adapter has one, else try the payout again |
 | 9 | Read all balances. Run the checks on each copy. The lane's verdict is the worse of the two |
+
+**Who has to claim.** Some contracts only record what each payee is owed. So in step 6, if the adapter has a claim, a payee who has no trouble and got nothing claims straight away (in `GOOD`, both). In step 8, whoever still has nothing claims. Without a claim, the payout is tried once more.
+
+**One payee or two** depends on which of `{first}` and `{second}` the adapter names. Both: the contract pays two, and A and B are the two orders. One of them: it pays one person, that name means `bad`, and only copy A is made. Neither: the adapter is wrong, exit code 2.
+
+The `GOOD` lane runs first and alone. Its payouts show how the contract splits a normal token, and the other lanes are compared with that. The rest run three at a time. A lane that cannot be finished is ERROR, never FAIL.
 
 `DECIMALS` runs the whole lane twice, with 0 and with 18 decimals.
 
@@ -745,7 +754,9 @@ The code is in `runner/src/net.ts`, the one place that touches the network.
   - 600 left, first payee gets 500, the second share of 500 is saved: pass, with the NOTE. The note says 100 is still held and 500 is owed.
   - 600 left, the whole payout fails, and so does trying again: FAIL K2.
   - A contract that pays one person does not use K2. Report only the NOTE and K5.
-- K1 needs the adapter's `books` entry. Without it the result is SKIP, and the report says what to add.
+- **"Got their share"** (K2, K3) means at least what that payee got with `GOOD`, in proportion to the deposit. In `FEE` and `NOOP`, anything above 0 counts, because the token itself changes the sum.
+- **A refused setup step or deposit** leaves nothing else to test. `GOOD`: FAIL. `GATED`: K4 and K6. `FEE`, `NOOP`: PASS. Any other: a NOTE saying where it was refused.
+- K1 needs the adapter's `books` entry. Without it the result is SKIP, and the report says what to add. An entry that is there but cannot be read makes the lane ERROR.
 - If GOOD does not pass, print only: "The adapter or the contract does not work with a normal token. Fix that first." Do not show the other lanes as results.
 
 ### 9.5 Output
@@ -882,6 +893,8 @@ mintmare shared                        addresses of the public set
 | 2 | Bad settings, or the control did not pass |
 | 3 | Network trouble. **Never reported as a FAIL of your contract** |
 
+A lane that could not be finished for any other reason gives 2. When more than one code fits, 3 comes before 2, and 2 before 1.
+
 For CI, use the local network, not testnet: it is faster and does not depend on the faucet.
 
 ```yaml
@@ -922,6 +935,8 @@ These are the runner's own test. The contract behaviour behind these rows was pr
 | NOOP | FAIL K1 | PASS |
 | DECIMALS | PASS * | PASS |
 | TRAP | PASS (nothing is lost, and paying again works later) | PASS |
+
+A cell names the first check that fails. The careless `FEE` and `NOOP` lanes also fail K2: the payout asks for more than the contract holds, so nobody is paid. The table of a run lists both.
 
 ---
 
@@ -988,6 +1003,7 @@ Commit after each task, not after each milestone.
 - [ ] Tests for K2 after a clawback, one for each example in section 9.4.
 - [ ] A network error in one lane gives ERROR for that lane and exit code 3.
 - **Gate:** both examples match section 12, twice in a row. Write down the real run time and the number of deployments (20 expected).
+- **Measured** on testnet on 30 December 2026 with `pnpm gate:m5`: both examples matched section 12 twice. A full run made 20 deployments and took 348 to 367 seconds, about six minutes, with three lanes at a time.
 
 ### M5b. Testkit core
 - [ ] Propose the public functions of section 8.5 and add them to this file.
@@ -1101,7 +1117,7 @@ mintmare-testkit:      cargo fmt --check | cargo clippy --all-targets -- -D warn
 | The testkit only fits projects on `soroban-sdk` 30 | Say so in its README. The runner works with any WASM file |
 | The three repositories drift apart | Pinned commit, WASM manifest with hashes, and one `BUILD.md` |
 
-**Not checked for this document:** the runner on a real network, run time, how many lanes the public RPC allows at once, and results for the two real contracts.
+**Not checked yet:** how many lanes the public RPC allows at once (three work; more were not tried), the runner on a local network, and results for the two real contracts.
 
 ---
 

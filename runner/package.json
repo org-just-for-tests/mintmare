@@ -19,8 +19,10 @@
     "lint": "biome ci .",
     "format": "biome check --write .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
-    "build": "tsup src/cli.ts --format esm --target node22 --clean"
+    "test": "vitest run --exclude \"test/net/**\"",
+    "build": "tsup src/cli.ts --format esm --target node22 --clean",
+    "test:net": "vitest run test/net/ --test-timeout=90000",
+    "gate:m1": "node scripts/freeze.ts"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "17.5.0",

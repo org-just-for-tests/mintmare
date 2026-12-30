@@ -19,5 +19,12 @@
     "commit": "41a9b04c0205a2acd3505bdc442ddaade4fff601",
     "stellarCli": "30.1.0",
     "sha256": "8b5c02b0e25ffbd6b5ce2f91f227327c59b55041ea2373660a63d30eaa0dcb58"
+  },
+  "shapes.wasm": {
+    "source": "mintmare-contracts/contracts/shapes",
+    "tag": "m4",
+    "commit": "16c951ca42ba11f7ae5992129c52f500f7d46f0e",
+    "stellarCli": "30.1.0",
+    "sha256": "6b51b4b4209902b1c09e1cb216f509e4a03d7ca89c0e07ccedf801abee3b16d2"
   }
 }

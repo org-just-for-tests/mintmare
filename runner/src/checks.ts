@@ -86,6 +86,10 @@ const APPLIES: Record<AssetId, readonly CheckId[]> = {
 const pass = (id: CheckId): Finding => ({ id, result: "PASS", detail: "" });
 const fail = (id: CheckId, detail: string): Finding => ({ id, result: "FAIL", detail });
 
+/** `good` and `bad` only tell two payees apart. */
+const nameOf = (record: LaneRecord, payee: Payee) =>
+  record.payees.length === 1 ? "the payee" : payee;
+
 function judgeCopy(record: LaneRecord, one: CopyRecord, control: Control | undefined): Finding[] {
   const { id, payees } = record;
   const show = (units: bigint) => amount(units, record.decimals);
@@ -102,7 +106,8 @@ function judgeCopy(record: LaneRecord, one: CopyRecord, control: Control | undef
   };
   const gotOf = (payee: Payee, paid: Paid) => {
     const wanted = share(payee);
-    return `${payee} got ${show(paid[payee])}${wanted === undefined ? "" : ` of ${show(wanted)}`}`;
+    const of = wanted === undefined ? "" : ` of ${show(wanted)}`;
+    return `${nameOf(record, payee)} got ${show(paid[payee])}${of}`;
   };
 
   const checks: Record<CheckId, () => Finding | undefined> = {
@@ -175,7 +180,9 @@ function clawbackNote(
 ): Finding | undefined {
   if (record.id !== "CLAWBACK" || one.shortfall <= 0n) return undefined;
   const show = (units: bigint) => amount(units, record.decimals);
-  const got = record.payees.map((payee) => `${payee} got ${show(one.total[payee])}`).join(", ");
+  const got = record.payees
+    .map((payee) => `${nameOf(record, payee)} got ${show(one.total[payee])}`)
+    .join(", ");
   const normal = control?.paid[one.copy];
   const owed = record.payees
     .filter((payee) => one.total[payee] === 0n)

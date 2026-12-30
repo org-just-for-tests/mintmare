@@ -146,6 +146,7 @@ describe("K2 after a clawback", () => {
   it("a contract that pays one person gets only the note and K5", () => {
     const got = judged({ total: { good: 0n, bad: 600n } }, ["bad"]);
     expect(got.findings.map((one) => one.id)).toEqual(["K5", undefined]);
+    expect(got.note).toContain("the payee got 600");
     expect(got.verdict).toBe("NOTE");
   });
 });

@@ -9,4 +9,23 @@ describe("the command", () => {
     expect(program.name()).toBe("mintmare");
     expect(program.version()).toBe(pkg.version);
   });
+
+  it("lists all nine tokens of the set", async () => {
+    let printed = "";
+    const program = createProgram().configureOutput({ writeOut: (text) => (printed += text) });
+    await program.parseAsync(["list"], { from: "user" });
+    const listed = [...printed.matchAll(/^ {2}([A-Z]+)/gm)].map((found) => found[1]);
+    const ids = [
+      "GOOD",
+      "NOTRUST",
+      "FROZEN",
+      "CLAWBACK",
+      "GATED",
+      "FEE",
+      "NOOP",
+      "DECIMALS",
+      "TRAP",
+    ];
+    expect(listed).toEqual(ids);
+  });
 });

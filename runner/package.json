@@ -9,7 +9,8 @@
     "mintmare": "dist/cli.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "wasm"
   ],
   "engines": {
     "node": ">=22.12.0"
@@ -22,7 +23,8 @@
     "test": "vitest run --exclude \"test/net/**\"",
     "build": "tsup src/cli.ts --format esm --target node22 --clean",
     "test:net": "vitest run test/net/ --test-timeout=90000",
-    "gate:m1": "node scripts/freeze.ts"
+    "gate:m1": "node scripts/freeze.ts",
+    "gate:m3": "pnpm build && node dist/cli.js list && vitest run test/net/assets.test.ts"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "17.5.0",

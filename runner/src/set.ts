@@ -1,0 +1,76 @@
+// The set in plain words. `mintmare list` prints it, and it needs no network.
+export const SET = [
+  {
+    id: "GOOD",
+    does: "Nothing strange. This is the control.",
+    madeWith: "real asset, no flags",
+    goodContract: "Works.",
+  },
+  {
+    id: "NOTRUST",
+    does: "One payee never opted in.",
+    madeWith: "real asset",
+    goodContract: "Pays the others and keeps the failed share claimable.",
+  },
+  {
+    id: "FROZEN",
+    does: "One payee is frozen after the deposit.",
+    madeWith: "real asset, issuer can freeze",
+    goodContract: "Pays the others and keeps the failed share claimable.",
+  },
+  {
+    id: "CLAWBACK",
+    does: "The issuer takes 40% from your contract after the deposit.",
+    madeWith: "real asset, issuer can claw back",
+    goodContract: "Does not lock everyone out.",
+  },
+  {
+    id: "GATED",
+    does: "Your contract is not approved to hold it.",
+    madeWith: "real asset, issuer must approve holders",
+    goodContract: "Refuses the deposit cleanly.",
+  },
+  {
+    id: "FEE",
+    does: "1% disappears in every transfer.",
+    madeWith: "custom token",
+    goodContract: "Records what arrived, or refuses.",
+  },
+  {
+    id: "NOOP",
+    does: "Says OK and moves nothing.",
+    madeWith: "custom token",
+    goodContract: "Notices that nothing arrived.",
+  },
+  {
+    id: "DECIMALS",
+    does: "0 decimals, then 18, with an amount that does not split evenly.",
+    madeWith: "custom token",
+    goodContract: "No rounding loss, no overflow.",
+  },
+  {
+    id: "TRAP",
+    does: "Works on deposit, crashes on payout.",
+    madeWith: "custom token",
+    goodContract: "Does not lose track of the money.",
+  },
+] as const;
+
+export type AssetId = (typeof SET)[number]["id"];
+
+export function listText(): string {
+  const entries = SET.map(
+    (entry) =>
+      `  ${entry.id.padEnd(10)}${entry.does} (${entry.madeWith})\n` +
+      `${" ".repeat(12)}A good contract: ${entry.goodContract}`,
+  );
+  return [
+    "Every run makes its own tokens and accounts, on testnet or a local network.",
+    "",
+    ...entries,
+    "",
+    "NOTRUST, FROZEN, CLAWBACK and GATED are ordinary Stellar features. FEE, NOOP and TRAP",
+    "are rarer and usually need someone to accept a custom token, so not every FAIL is an",
+    "emergency.",
+  ].join("\n");
+}

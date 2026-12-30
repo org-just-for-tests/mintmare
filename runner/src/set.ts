@@ -71,7 +71,7 @@ export function sharedText(): string {
     `  ${"Desk".padEnd(12)}${registry.desk}`,
     ...tokens,
     "",
-    "README.md shows how to use it.",
+    "How to use it: https://github.com/org-just-for-tests/mintmare#trying-the-tokens-by-hand",
   ].join("\n");
 }
 

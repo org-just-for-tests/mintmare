@@ -62,6 +62,12 @@ describe("the checks", () => {
     expect(of(lost, "K3")?.detail).toBe("bad got 0 of 500; 500 is still in the contract");
   });
 
+  it("blames `bad` only in the lanes where `bad` has the trouble", () => {
+    const nobody = { during: { good: 0n, bad: 0n } };
+    expect(of(lane("FROZEN", nobody), "K2")?.detail).toContain("with `bad` in trouble");
+    expect(of(lane("FEE", nobody), "K2")?.detail).toBe("good got 0 of 500");
+  });
+
   it("K4, K5 and K6", () => {
     const changed = { step: "payout", code: 10, byContract: false, changed: "good went up" };
     expect(of(lane("TRAP", { refusals: [changed] }), "K4")?.detail).toBe(

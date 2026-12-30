@@ -124,7 +124,9 @@ function judgeCopy(record: LaneRecord, one: CopyRecord, control: Control | undef
       const who: Payee[] = id === "GOOD" ? payees : ["good"];
       const missing = who.find((payee) => !got(payee, one.during));
       if (!missing) return pass("K2");
-      const why = id === "GOOD" || id === "DECIMALS" ? "" : " in the payout with `bad` in trouble";
+      // Only these two lanes put `bad` in trouble before this point and still expect `good` paid.
+      const trouble = id === "NOTRUST" || id === "FROZEN";
+      const why = trouble ? " in the payout with `bad` in trouble" : "";
       return fail("K2", `${gotOf(missing, one.during)}${why}`);
     },
     K3: () => {

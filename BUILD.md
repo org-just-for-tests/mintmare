@@ -783,7 +783,8 @@ The `GOOD` lane runs first and alone. Its payouts show how the contract splits a
   - 600 left of 1,000, paid 300 and 300: pass, with the NOTE.
   - 600 left, first payee gets 500, the second share of 500 is saved: pass, with the NOTE. The note says 100 is still held and 500 is owed.
   - 600 left, the whole payout fails, and so does trying again: FAIL K2.
-  - A contract that pays one person does not use K2. Report only the NOTE and K5.
+  - A contract that pays one person uses K2 here too, and in no other token: paid anything, pass with the NOTE. Paid nothing while it still holds tokens, FAIL K2.
+  - The runner only tries the adapter's payout and claim. Another way out, such as a refund, is not tried, so confirm by hand whether one works.
 - **"Got their share"** (K2, K3) means at least what that payee got with `GOOD`, in proportion to the deposit. In `FEE` and `NOOP`, anything above 0 counts, because the token itself changes the sum.
 - **A refused setup step or deposit** leaves nothing else to test. `GOOD`: FAIL. `GATED`: K4 and K6. `FEE`, `NOOP`: PASS. Any other: a NOTE saying where it was refused.
 - K1 needs the adapter's `books` entry. Without it the result is SKIP, and the report says what to add. An entry that is there but cannot be read makes the lane ERROR.
@@ -977,7 +978,7 @@ Both are Apache-2.0. Build each from its own repository with its own toolchain, 
 | Adapter | Contract | What to look for |
 |---|---|---|
 | `bounty-escrow` | `Soroban-escrow/escrow-contracts`, `contracts/bounty_escrow`, SDK 29.0.1 | Payouts already save failed shares, so NOTRUST and FROZEN should pass. FEE and NOOP **should fail K1**, for the reason in section 1 |
-| `sororail-escrow` | `Sororail/sororail-contracts`, `contracts/escrow`, SDK 27.0.6 | `fund` compares balances before and after, so FEE should pass. `release` pays directly with no fallback, so NOTRUST may fail K2 or K3. It pays one person, so K2 is not used |
+| `sororail-escrow` | `Sororail/sororail-contracts`, `contracts/escrow`, SDK 27.0.6 | `fund` compares balances before and after, so FEE should pass. `release` pays directly with no fallback, so NOTRUST may fail K2 or K3. It pays one person, so K2 is used only for CLAWBACK |
 
 These are predictions from reading the code. Confirm each FAIL by hand before telling anyone.
 

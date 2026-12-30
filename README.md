@@ -5,8 +5,8 @@ shows which ones break it. Testnet and local network only, never mainnet.
 
 *Your contract works with a good token. Try these.*
 
-**Status: Milestone 2.** The contracts are written and the runner can reach testnet. It does not test your
-contract yet. The plan is in [BUILD.md](BUILD.md).
+**Status: Milestone 3.** All nine test tokens work on testnet and `mintmare list` describes them. It does not
+test your contract yet. The plan is in [BUILD.md](BUILD.md).
 
 ## Repositories
 
@@ -25,6 +25,7 @@ cd runner
 pnpm install
 pnpm lint && pnpm typecheck && pnpm test   # no network
 pnpm gate:m1                               # on testnet: freeze a user, see error 11
+pnpm gate:m3                               # on testnet: list the set, then check all nine tokens
 pnpm test:net                              # on testnet: the ways a contract call can end
 ```
 

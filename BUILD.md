@@ -252,6 +252,7 @@ mintmare/
       net.ts           # networks, mainnet block, send, call
       accounts.ts      # faucet, creating accounts, keys in memory only
       assets.ts        # makes each bad asset
+      set.ts           # the set in plain words, for `list`
       adapter.ts       # reads and checks the TOML
       coerce.ts        # turns settings into contract argument types
       lane.ts          # one behaviour from start to finish
@@ -273,7 +274,7 @@ mintmare-contracts/
     desk/             src/{lib,test}.rs
     example-careless/ src/{lib,test}.rs
     example-careful/  src/{lib,test}.rs
-    probe/            src/{lib,test}.rs   # test contract for the runner's `call`
+    probe/            src/{lib,test}.rs   # test contract: `call`, and holding tokens in the self-test
     escrow-tests/     src/{lib,table,reentry,ledger}.rs   # every row of section 2.1, both escrows
   .github/workflows/ci.yml
 
@@ -952,7 +953,8 @@ Commit after each task, not after each milestone.
 
 ### M3. All nine assets
 - [ ] `assets.ts`, one function per behaviour, each with a test on the local network or testnet showing that it is bad in exactly the right way, and **normal in every other way**.
-- **Gate:** `mintmare list` and an asset self-test pass.
+- **Gate:** `mintmare list` and an asset self-test pass: `pnpm gate:m3`. It runs on testnet, so CI does not run it.
+- The self-test needs a contract that only holds a token and pays it out, so `probe` has a `give` function for it.
 
 ### M4. Adapter
 - [ ] Read, check, placeholders, `coerce.ts`, `mintmare init`.

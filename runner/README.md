@@ -1,0 +1,50 @@
+# mintmare
+
+Deliberately misbehaving Stellar tokens, plus one command that throws them at your smart contract and shows
+which ones break it. Testnet and local network only, never mainnet.
+
+*Your contract works with a good token. Try these.*
+
+## Try it in a minute
+
+You need Node 22.12 or newer. In an empty folder, download an escrow that is broken on purpose and its settings
+file, then run it against a token that freezes a payee. In Windows PowerShell, type `curl.exe` instead of `curl`.
+
+```sh
+curl -LO https://raw.githubusercontent.com/org-just-for-tests/mintmare/develop/runner/test/fixtures/example-careless.wasm
+curl -LO https://raw.githubusercontent.com/org-just-for-tests/mintmare/develop/adapters/example-careless.toml
+npx mintmare@0.1.0 run --config example-careless.toml --only FROZEN
+```
+
+It makes its own tokens and accounts on testnet and prints:
+
+```text
+  GOOD      PASS
+  FROZEN    FAIL  good got 0 of 500 in the payout with `bad` in trouble  K2
+```
+
+One frozen account stopped everyone else from being paid. Leave out `--only` to try all nine tokens, which takes
+several minutes. `npx mintmare@0.1.0 list` describes them.
+
+## Your own contract
+
+```sh
+npx mintmare@0.1.0 init --wasm your_contract.wasm   # writes mintmare.toml
+npx mintmare@0.1.0 run
+```
+
+`init` guesses from names which function takes the deposit and which pays out, and writes `TODO` where it
+cannot. Read the file before you run it. It fits contracts where one account deposits and one or two are paid.
+
+Exit code 0 means no FAIL, 1 at least one FAIL, 2 bad settings or your contract failing with a normal token,
+3 network trouble. A network problem is never reported as a FAIL. The details and transaction links are in
+`.mintmare/report.json`.
+
+A FAIL can also mean the settings file is wrong, so check it against your contract before you report anything.
+
+## More
+
+A GitHub Actions example, the rules behind each verdict, and tokens you can try by hand are in
+[the repository](https://github.com/org-just-for-tests/mintmare#readme).
+
+Apache-2.0

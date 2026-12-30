@@ -3,7 +3,20 @@
   "version": "0.1.0",
   "description": "Throw misbehaving Stellar tokens at your smart contract.",
   "license": "Apache-2.0",
-  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/org-just-for-tests/mintmare.git",
+    "directory": "runner"
+  },
+  "homepage": "https://github.com/org-just-for-tests/mintmare#readme",
+  "bugs": "https://github.com/org-just-for-tests/mintmare/issues",
+  "keywords": [
+    "stellar",
+    "soroban",
+    "testing",
+    "smart-contracts",
+    "tokens"
+  ],
   "type": "module",
   "bin": {
     "mintmare": "dist/cli.js"
@@ -22,6 +35,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run --exclude \"test/net/**\" --test-timeout=30000",
     "build": "tsup src/cli.ts --format esm --target node22 --clean",
+    "prepack": "pnpm build",
     "test:net": "vitest run test/net/ --test-timeout=90000",
     "gate:m1": "node scripts/freeze.ts",
     "gate:m5": "node scripts/gate-m5.ts",

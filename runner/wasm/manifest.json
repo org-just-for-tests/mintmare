@@ -1,0 +1,16 @@
+{
+  "desk.wasm": {
+    "source": "mintmare-contracts/contracts/desk",
+    "tag": "m2",
+    "commit": "be87d6eda6386e3ea44f4dab9bf7fdefc35984a7",
+    "stellarCli": "30.1.0",
+    "sha256": "61e0f67a2440dd5f547ee8133adf448bcb99f35966da9ddd2f3980a03e631d2d"
+  },
+  "oddcoin.wasm": {
+    "source": "mintmare-contracts/contracts/oddcoin",
+    "tag": "m2",
+    "commit": "be87d6eda6386e3ea44f4dab9bf7fdefc35984a7",
+    "stellarCli": "30.1.0",
+    "sha256": "8db4937c12b0a6dafcb5a79ff265f9313da69a622fc9e65725bc60ba9c41ae28"
+  }
+}

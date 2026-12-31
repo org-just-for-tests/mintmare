@@ -2,16 +2,20 @@
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import type { Chain } from "../src/lane.ts";
 import type { CallResult } from "../src/net.ts";
-import type { AssetId } from "../src/set.ts";
+import type { RowId } from "../src/set.ts";
 
 export type Kind = "careful" | "careless";
 
 /** Ways to misbehave that the real examples do not, to test the checks and the errors. */
 export interface Faults {
   /** Throws for a call, as the network would. */
-  network?: (id: AssetId, fn: string) => Error | undefined;
+  network?: (id: RowId, fn: string) => Error | undefined;
   /** A failed payout that still moves this much to `good`, which no real network allows. */
   leak?: bigint;
+  /** A refund the contract refuses even with a good token. */
+  noRefund?: boolean;
+  /** A refund that simply fails when the payer cannot be paid, and saves nothing. */
+  plainRefund?: boolean;
 }
 
 class Refused extends Error {
@@ -25,7 +29,7 @@ class Refused extends Error {
 }
 
 interface Token {
-  id: AssetId;
+  id: RowId;
   address: string;
   balances: Map<string, bigint>;
   trusted: Set<string>;
@@ -40,7 +44,16 @@ interface Escrow {
   owed: Map<string, bigint>;
 }
 
-const CLASSIC: AssetId[] = ["GOOD", "NOTRUST", "FROZEN", "CLAWBACK", "GATED"];
+const CLASSIC: RowId[] = [
+  "GOOD",
+  "NOTRUST",
+  "FROZEN",
+  "CLAWBACK",
+  "GATED",
+  "REFUND",
+  "REFUND-FROZEN",
+  "REFUND-NOTRUST",
+];
 const newAddress = () => StrKey.encodeContract(Keypair.random().rawPublicKey());
 
 export function fakeChain(kind: Kind, faults: Faults = {}): Chain {
@@ -104,9 +117,20 @@ export function fakeChain(kind: Kind, faults: Faults = {}): Chain {
       return owed;
     }
     if (!escrow.token) throw own(3);
-    const payees = args.payees as string[];
     const real = balanceOf(token, id);
     const available = kind === "careful" && real < escrow.held ? real : escrow.held;
+    if (fn === "refund") {
+      if (faults.noRefund) throw own(7);
+      const payer = escrow.payer as string;
+      escrow.held = 0n;
+      if (faults.plainRefund) transfer(token, id, payer, available);
+      else if (!tried(token, id, payer, available) && kind === "careful") {
+        escrow.owed.set(payer, (escrow.owed.get(payer) ?? 0n) + available);
+        return 1;
+      }
+      return 0;
+    }
+    const payees = args.payees as string[];
     let left = available;
     let saved = 0;
     escrow.held = 0n;
@@ -134,6 +158,7 @@ export function fakeChain(kind: Kind, faults: Faults = {}): Chain {
       };
       tokens.set(token.address, token);
       const bad = roles.bad.publicKey();
+      const payer = roles.payer.publicKey();
       const holders = [roles.payer, roles.good, roles.bad, ...(roles.others ?? [])];
       for (const holder of holders) token.trusted.add(holder.publicKey());
       if (id === "NOTRUST") token.trusted.delete(bad);
@@ -145,12 +170,19 @@ export function fakeChain(kind: Kind, faults: Faults = {}): Chain {
         startTrouble: async (contracts) => {
           if (id === "FROZEN") token.frozen.add(bad);
           if (id === "TRAP") token.trapped = true;
+          if (id === "REFUND-FROZEN") token.frozen.add(payer);
+          if (id === "REFUND-NOTRUST") {
+            token.balances.set(payer, 0n);
+            token.trusted.delete(payer);
+          }
           if (id !== "CLAWBACK") return;
           for (const one of contracts) add(token, one, -(balanceOf(token, one) * 40n) / 100n);
         },
         endTrouble: async () => {
           token.frozen.delete(bad);
+          token.frozen.delete(payer);
           token.trusted.add(bad);
+          token.trusted.add(payer);
           token.trapped = false;
         },
       };

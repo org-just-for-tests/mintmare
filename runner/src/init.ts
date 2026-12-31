@@ -4,7 +4,7 @@ import type { contract, xdr } from "@stellar/stellar-sdk";
 import { functionNames } from "./adapter.ts";
 import { isInteger, typeName } from "./coerce.ts";
 
-type Role = "setup" | "deposit" | "payout" | "claim" | "books" | "constructor";
+type Role = "setup" | "deposit" | "payout" | "claim" | "refund" | "books" | "constructor";
 
 /** A value as TOML. A nested table stays a list of pairs so it can get its own header. */
 type Guess = string | { table: [string, Guess][] } | { list: Guess[] };
@@ -14,6 +14,8 @@ interface State {
   role: Role;
   saved: { name: string; type: string } | undefined;
   extras: Map<string, string>;
+  /** True when the contract has a refund, which needs a deadline that can be brought close. */
+  refunds: boolean;
 }
 
 const quoted = (text: string) => JSON.stringify(text);
@@ -38,12 +40,13 @@ function guessAddress(name: string, state: State): string {
   return TODO;
 }
 
-function guessNumber(name: string, type: xdr.ScSpecTypeDef): string {
+function guessNumber(name: string, type: xdr.ScSpecTypeDef, state: State): string {
   // Numbers over 32 bits are written as text, so nothing is rounded.
   const small = type.type === "scSpecTypeU32" || type.type === "scSpecTypeI32";
   const plain = (digits: number) => (small ? `${digits}` : quoted(`${digits}`));
   if (has(name, "secs|seconds|duration|window")) return plain(has(name, "max") ? 86400 : 1);
-  if (has(name, "deadline|expiry|expires|until|end_time|end")) return quoted("{now+3600}");
+  if (has(name, "deadline|expiry|expires|until|end_time|end"))
+    return quoted(state.refunds ? "{deadline}" : "{now+3600}");
   if (has(name, "fee|bps|fee_bps|grace|delay|timeout")) return plain(0);
   if (has(name, "max|cap|limit")) return quoted("{amount*10}");
   if (has(name, "min")) return plain(1);
@@ -84,7 +87,7 @@ function guess(name: string, type: xdr.ScSpecTypeDef, state: State): Guess | und
   const isSaved = saved && typeName(type) === saved.type && has(name, `${saved.name}|id`);
   if (isSaved) return quoted(`{${saved.name}}`);
   if (type.type === "scSpecTypeOption") return undefined;
-  if (isInteger(type)) return guessNumber(name, type);
+  if (isInteger(type)) return guessNumber(name, type, state);
   if (type.type === "scSpecTypeAddress") return guessAddress(name, state);
   if (type.type === "scSpecTypeBool") return "false";
   if (type.type === "scSpecTypeVec") return guessPayees(name, type.value.elementType, state);
@@ -164,12 +167,18 @@ export function adapterText(spec: contract.Spec, name: string, wasmPath: string)
     /^withdraw(_|$)/,
   ]);
   const claim = firstMatch(names, [/^claim$/, /^claim(_|$)/]);
+  const refund = firstMatch(names, [/^refund$/, /^refund_/]);
+  // Some contracts keep a payer's saved refund apart from the payees' saved shares.
+  const refundClaim = refund
+    ? (firstMatch(names, [/^claim_refund$/, /^claim_(maintainer|payer|depositor|funder)$/]) ??
+      claim)
+    : undefined;
   const books = booksOf(spec, names);
   const setup = names.filter((fn) => /^(init|initialize|initialise|set_token|add_token)$/.test(fn));
 
   // An id the deposit returns, if a later step asks for one.
   const returned = deposit ? resultOf(spec.getFunc(deposit).outputs[0]) : undefined;
-  const wantsId = [payout, claim].some(
+  const wantsId = [payout, claim, refund, refundClaim].some(
     (fn) => fn && spec.getFunc(fn).inputs.some((input) => has(input.name.toString(), "id")),
   );
   const isId = returned && /^(u32|u64|bytes<\d+>)$/.test(typeName(returned));
@@ -180,13 +189,14 @@ export function adapterText(spec: contract.Spec, name: string, wasmPath: string)
     spec,
     role,
     extras,
-    saved: role === "payout" || role === "claim" ? id : undefined,
+    refunds: refund !== undefined,
+    saved: ["payout", "claim", "refund"].includes(role) ? id : undefined,
   });
 
   const lines = [
     "# Written by `mintmare init`. Every value is guessed from a name, so read them all.",
     "# Placeholders: {token} {payer} {admin} {first} {second} {claimer} {contract} {amount}",
-    "# {amount*N} {now+N} {extra1} to {extra4}, and any name a step saves.",
+    "# {amount*N} {now+N} {deadline} {extra1} to {extra4}, and any name a step saves.",
     `name = ${quoted(name)}`,
     `wasm = ${quoted(wasmPath)}`,
     'amount = "1000"   # whole tokens; the runner adds the decimals',
@@ -197,7 +207,7 @@ export function adapterText(spec: contract.Spec, name: string, wasmPath: string)
     if (args.length > 0) lines.push("", ...args);
   }
 
-  const step = (header: string, role: Role, fn: string | undefined) => {
+  const step = (header: string, role: Role, fn: string | undefined, extra: string[] = []) => {
     lines.push("", header);
     const table = header.replaceAll("[", "").replaceAll("]", "");
     if (!fn) {
@@ -208,8 +218,10 @@ export function adapterText(spec: contract.Spec, name: string, wasmPath: string)
     const uses = (who: string) => args.some((line) => line.includes(`"{${who}}"`));
     let as = role === "claim" ? "claimer" : "payer";
     if (role === "setup") as = uses("admin") || !uses("payer") ? "admin" : "payer";
-    if (role === "payout" && uses("admin") && !uses("payer")) as = "admin";
-    lines.push(`fn = ${quoted(fn)}`, `as = ${quoted(as)}`);
+    if ((role === "payout" || role === "refund") && uses("admin") && !uses("payer")) as = "admin";
+    // In [refund.claim] the one claiming is the payer.
+    if (header === "[refund.claim]") as = uses("claimer") ? "claimer" : "payer";
+    lines.push(`fn = ${quoted(fn)}`, `as = ${quoted(as)}`, ...extra);
     if (role === "deposit" && id) {
       lines.push(`save = ${quoted(id.name)}   # keep the return value as {${id.name}}`);
     }
@@ -220,6 +232,12 @@ export function adapterText(spec: contract.Spec, name: string, wasmPath: string)
   step("[deposit]", "deposit", deposit);
   step("[payout]", "payout", payout);
   if (claim) step("[claim]", "claim", claim);
+  if (refund) {
+    const wait =
+      '# wait = "60"   # seconds before a refund is allowed; {deadline} is then that soon';
+    step("[refund]", "refund", refund, [wait]);
+    if (refundClaim) step("[refund.claim]", "claim", refundClaim);
+  }
 
   lines.push("");
   if (books) {
@@ -238,7 +256,7 @@ export function adapterText(spec: contract.Spec, name: string, wasmPath: string)
     );
   }
 
-  const used = new Set([...setup, deposit, payout, claim, books]);
+  const used = new Set([...setup, deposit, payout, claim, refund, refundClaim, books]);
   const others = names.filter((fn) => !used.has(fn));
   if (others.length > 0) {
     lines.push("", "# The contract's other functions:");

@@ -27,13 +27,13 @@ import {
   upload,
 } from "./net.ts";
 import { exitCode, jsonText, type Outcome, type Report, type Row } from "./report.ts";
-import { type AssetId, SET } from "./set.ts";
+import { isRefund, REFUNDS, type RowId, SET } from "./set.ts";
 
 const AT_ONCE = 3;
 const FOLDER = ".mintmare";
 
 /** DECIMALS is two lanes: 0 decimals, then 18. */
-function plansFor(id: AssetId): { label: string; id: AssetId; places?: number }[] {
+function plansFor(id: RowId): { label: string; id: RowId; places?: number }[] {
   if (id !== "DECIMALS") return [{ label: id, id }];
   return [0, 18].map((places) => ({ label: `${id}${places}`, id, places }));
 }
@@ -45,7 +45,7 @@ interface Done {
   network?: boolean;
 }
 
-function row(id: AssetId, done: Done[], control: Control | undefined, link: string): Row {
+function row(id: RowId, done: Done[], control: Control | undefined, link: string): Row {
   const findings = done.flatMap(({ lane, places }) => {
     if (!lane) return [];
     const found = judge(lane.record, control);
@@ -79,12 +79,12 @@ function row(id: AssetId, done: Done[], control: Control | undefined, link: stri
 export async function runSet(
   adapter: Adapter,
   chain: Chain,
-  ids: AssetId[],
+  ids: RowId[],
   people: (label: string) => People,
   progress: (text: string) => void,
   link = "",
 ): Promise<Outcome> {
-  const lane = async (plan: { label: string; id: AssetId; places?: number }): Promise<Done> => {
+  const lane = async (plan: { label: string; id: RowId; places?: number }): Promise<Done> => {
     const full: Plan = {
       id: plan.id,
       people: people(plan.label),
@@ -129,15 +129,26 @@ export async function runSet(
   };
   await Promise.all(Array.from({ length: AT_ONCE }, worker));
 
+  // The refund rows are compared with what the payer got back with no trouble.
+  const asked = finished.get("REFUND")?.lane?.record.copies[0];
+  const refunded = asked && { deposit: asked.deposit, paid: {}, returned: asked.returned };
+  const controlOf = (id: RowId) => {
+    if (!isRefund(id)) return normal;
+    return id === "REFUND" ? undefined : refunded;
+  };
   const rows = ids
     .filter((id) => id !== "GOOD")
     .map((id) => {
       const done = plansFor(id).flatMap((plan) => finished.get(plan.label) ?? []);
-      return row(id, done, normal, link);
+      return row(id, done, controlOf(id), link);
     });
+  const refund = rows.find((found) => found.id === "REFUND");
+  const broken = refund !== undefined && refund.verdict !== "PASS";
+  const refunds = adapter.refund ? (broken ? "failed" : undefined) : "untested";
   return {
-    rows: [good, ...rows],
+    rows: [good, ...rows.filter((found) => !broken || !isRefund(found.id) || found === refund)],
     controlPassed: true,
+    ...(refunds && { refunds }),
     deployments: deployments([...(control ? [control] : []), ...finished.values()]),
   };
 }
@@ -151,21 +162,31 @@ export interface Options {
   version: string;
 }
 
-/** The tokens to run, in the order of the set. GOOD always runs. */
-export function chosen(only: string[] | undefined): AssetId[] {
-  const all = SET.map((entry) => entry.id);
-  if (!only) return all;
+/**
+ * The rows to run, in order. GOOD always runs. The refund rows run when the adapter has [refund],
+ * and `REFUND` runs whenever one of the others does, because they are compared with it.
+ */
+export function chosen(only: string[] | undefined, refunds = false): RowId[] {
+  const tokens: RowId[] = SET.map((entry) => entry.id);
+  const all: RowId[] = [...tokens, ...REFUNDS.map((entry) => entry.id)];
+  if (!only) return refunds ? all : tokens;
   const wanted = only.map((name) => name.trim().toUpperCase()).filter(Boolean);
-  const unknown = wanted.filter((name) => !all.includes(name as AssetId));
+  const unknown = wanted.filter((name) => !all.includes(name as RowId));
   if (unknown.length > 0) {
     const known = `The set is ${all.join(", ")}.`;
     throw new AdapterError([`--only: there is no ${unknown.join(", ")}. ${known}`]);
   }
-  return all.filter((id) => id === "GOOD" || wanted.includes(id));
+  const asked = all.filter((id) => wanted.includes(id));
+  const back = asked.filter(isRefund);
+  if (back.length > 0 && !refunds) {
+    throw new AdapterError([`--only: ${back.join(", ")} needs [refund] in the adapter.`]);
+  }
+  const controls: RowId[] = back.length > 0 ? ["GOOD", "REFUND"] : ["GOOD"];
+  return all.filter((id) => controls.includes(id) || asked.includes(id));
 }
 
 const MAKERS: Record<
-  AssetId,
+  RowId,
   (net: Net, roles: assets.Roles, places: number) => Promise<assets.TestAsset>
 > = {
   GOOD: assets.good,
@@ -177,6 +198,9 @@ const MAKERS: Record<
   NOOP: assets.noop,
   DECIMALS: assets.decimals,
   TRAP: assets.trap,
+  REFUND: assets.good,
+  "REFUND-FROZEN": assets.payerFrozen,
+  "REFUND-NOTRUST": assets.payerNotrust,
 };
 
 /** Keys go to a folder git ignores, only when asked for, and are never printed. */
@@ -196,7 +220,7 @@ export async function run(options: Options, progress: (text: string) => void): P
   if (payeesNamed(adapter).length === 0) {
     throw new AdapterError(["the adapter never names who is paid, with {first} or {second}."]);
   }
-  const ids = chosen(options.only);
+  const ids = chosen(options.only, adapter.refund !== undefined);
   const base = options.network === "local" ? LOCAL : TESTNET;
   const net: Net = options.rpc ? { ...base, rpcUrl: options.rpc } : base;
 

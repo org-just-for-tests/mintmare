@@ -5,11 +5,11 @@ import { ACTORS, type Actor, type Adapter, fillArgs, filler, unwrapped } from ".
 import type { Roles, TestAsset } from "./assets.ts";
 import type { Copy, CopyRecord, LaneRecord, Payee, Refusal } from "./checks.ts";
 import { type CallResult, ContractFailure, NetworkError } from "./net.ts";
-import type { AssetId } from "./set.ts";
+import { isRefund, type RowId } from "./set.ts";
 
 /** What a lane needs from the network, so that a test can stand in for it. */
 export interface Chain {
-  asset(id: AssetId, roles: Roles, places: number): Promise<TestAsset>;
+  asset(id: RowId, roles: Roles, places: number): Promise<TestAsset>;
   /** One fresh copy of the contract under test. A refusal by its constructor is thrown. */
   deploy(admin: Keypair, args: Record<string, unknown> | null): Promise<string>;
   call(
@@ -19,6 +19,8 @@ export interface Chain {
     args: Record<string, unknown>,
     others: readonly Keypair[],
   ): Promise<CallResult>;
+  /** How to wait before a refund. Only a test gives its own. */
+  sleep?(ms: number): Promise<unknown>;
 }
 
 export const PEOPLE = [
@@ -35,7 +37,7 @@ export const PEOPLE = [
 export type People = Record<(typeof PEOPLE)[number], Keypair>;
 
 export interface Plan {
-  id: AssetId;
+  id: RowId;
   /** Only for DECIMALS: 0, then 18. */
   places?: number;
   people: People;
@@ -85,7 +87,11 @@ async function again<T>(read: () => Promise<T>): Promise<T> {
   }
 }
 
+type Claimer = Payee | "payer";
+
 const NO_TRUSTLINE = 13;
+/** Added to a refund's `wait`: ledger time runs a few seconds behind, and clocks differ. */
+const SLACK_SECONDS = 10;
 
 interface Snapshot {
   payer: bigint;
@@ -105,6 +111,8 @@ interface CopyState {
 
 export async function runLane(chain: Chain, adapter: Adapter, plan: Plan): Promise<Lane> {
   const { people, id } = plan;
+  const refunding = isRefund(id) ? adapter.refund : undefined;
+  const wait = Number(refunding?.wait ?? 0);
   const named = payeesNamed(adapter);
   const payees: Payee[] = named.length === 2 ? ["good", "bad"] : ["bad"];
   const others = [people.admin, people.extra1, people.extra2, people.extra3, people.extra4];
@@ -128,7 +136,7 @@ export async function runLane(chain: Chain, adapter: Adapter, plan: Plan): Promi
     throw new Error(`could not read a balance: ${read.message}`);
   };
 
-  const addresses = (copy: CopyState, claimer: Payee | undefined) => {
+  const addresses = (copy: CopyState, claimer: Claimer | undefined) => {
     // A contract that pays one person pays `bad`, the one who gets the trouble.
     const first = payees.length === 2 ? copy.first : "bad";
     const second = payees.length === 2 ? copy.second : "bad";
@@ -146,7 +154,7 @@ export async function runLane(chain: Chain, adapter: Adapter, plan: Plan): Promi
     return keyOf;
   };
 
-  const values = (copy: CopyState, claimer?: Payee): Values => {
+  const values = (copy: CopyState, claimer?: Claimer): Values => {
     const keyOf = addresses(copy, claimer);
     return {
       token: asset.token,
@@ -156,6 +164,7 @@ export async function runLane(chain: Chain, adapter: Adapter, plan: Plan): Promi
       ) as Values["actors"],
       amount: deposit,
       now: BigInt(Math.floor(Date.now() / 1000)),
+      deadline: BigInt(Math.floor(Date.now() / 1000) + (wait || 3600)),
       saved: copy.saved,
     };
   };
@@ -201,7 +210,7 @@ export async function runLane(chain: Chain, adapter: Adapter, plan: Plan): Promi
     label: string,
     step: Step,
     funded: boolean,
-    claimer?: Payee,
+    claimer?: Claimer,
   ) => {
     const current = values(copy, claimer);
     const args = fillArgs(adapter.spec, step.fn, step.args, filler(adapter.spec, current));
@@ -233,7 +242,8 @@ export async function runLane(chain: Chain, adapter: Adapter, plan: Plan): Promi
 
   // Step 3: copy A pays `good` first, copy B pays `bad` first.
   const orders: [Copy, Payee, Payee][] = [["A", "good", "bad"]];
-  if (payees.length === 2) orders.push(["B", "bad", "good"]);
+  // A refund has only the payer to pay, so one copy is enough.
+  if (payees.length === 2 && !isRefund(id)) orders.push(["B", "bad", "good"]);
 
   const copies: { state: CopyState; record: CopyRecord }[] = [];
   for (const [name, first, second] of orders) {
@@ -247,6 +257,7 @@ export async function runLane(chain: Chain, adapter: Adapter, plan: Plan): Promi
       shortfall: 0n,
       during: { good: 0n, bad: 0n },
       total: { good: 0n, bad: 0n },
+      returned: 0n,
       held: 0n,
       refusals: [],
     };
@@ -291,6 +302,7 @@ export async function runLane(chain: Chain, adapter: Adapter, plan: Plan): Promi
     } else record.refused = record.refusals.at(-1);
   }
   const funded = copies.filter(({ record }) => !record.refused);
+  const deposited = Date.now();
 
   // Step 5: the trouble starts.
   if (funded.length > 0) {
@@ -314,8 +326,34 @@ export async function runLane(chain: Chain, adapter: Adapter, plan: Plan): Promi
     copy.record.held = after.contract;
   };
 
+  /** Runs a step and adds what came back to the payer. */
+  const returning = async (
+    copy: { state: CopyState; record: CopyRecord },
+    label: string,
+    step: Step,
+  ) => {
+    const made = await attempt(copy.state, copy.record, label, step, true, "payer");
+    copy.record.returned += made.after.payer - made.before.payer;
+    copy.record.held = made.after.contract;
+  };
+
+  // A refund row asks for the money back where the others pay out.
+  if (refunding && funded.length > 0 && wait > 0) {
+    const left = (wait + SLACK_SECONDS) * 1000 - (Date.now() - deposited);
+    await (chain.sleep ?? pause)(Math.max(left, 0));
+  }
+  for (const copy of refunding ? funded : []) {
+    if (!refunding) break;
+    copy.record.held = copy.record.received;
+    await returning(copy, "refund", refunding);
+    // With no trouble, a refund that was saved can be collected straight away.
+    if (id === "REFUND" && copy.record.returned === 0n && refunding.claim) {
+      await returning(copy, "refund claim", refunding.claim);
+    }
+  }
+
   // Step 6: the payout. Someone who is not in trouble and was not paid may claim straight away.
-  for (const copy of funded) {
+  for (const copy of refunding ? [] : funded) {
     copy.record.held = copy.record.received;
     await paying(copy, "payout", adapter.payout);
     const free: Payee[] = id === "GOOD" ? payees : payees.filter((payee) => payee === "good");
@@ -330,8 +368,15 @@ export async function runLane(chain: Chain, adapter: Adapter, plan: Plan): Promi
   // Step 7: the trouble ends.
   if (funded.length > 0) await asset.endTrouble();
 
+  // A payer with nothing back collects what was saved, and failing that asks again.
+  for (const copy of refunding ? funded : []) {
+    if (!refunding || copy.record.returned > 0n) continue;
+    if (refunding.claim) await returning(copy, "refund claim", refunding.claim);
+    if (copy.record.returned === 0n) await returning(copy, "refund again", refunding);
+  }
+
   // Step 8: whoever is still unpaid claims, or the payout is tried again.
-  for (const copy of funded) {
+  for (const copy of refunding ? [] : funded) {
     const unpaid = (["bad", "good"] as const).filter(
       (payee) => payees.includes(payee) && copy.record.total[payee] === 0n,
     );

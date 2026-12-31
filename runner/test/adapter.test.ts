@@ -92,7 +92,12 @@ describe("the adapter", () => {
     ["half a value", '"{amount}" }', '"{amount}0" }', "must be the whole value"],
     ["a TODO", '"{amount}" }', '"TODO" }', "is still TODO"],
     ["claimer before the claim", '"{first}"', '"{claimer}"', "It does not exist yet here"],
-    ["claimer as a step", 'as = "payer"', 'as = "claimer"', "only exists in [claim]"],
+    [
+      "claimer as a step",
+      'as = "payer"',
+      'as = "claimer"',
+      "only exists in [claim] and [refund.claim]",
+    ],
     [
       "books that are no number",
       'fn = "held"',
@@ -175,7 +180,15 @@ args = { amount = 1 }
     const address = careful.getFunc("deposit").inputs[0]?.type;
     if (!i128 || !address) throw new Error("deposit has changed");
     const saved = new Map([["id", { type: i128, value: 42n }]]);
-    const values = { token: made, contract: made, actors, amount: 10n ** 19n, now: 1000n, saved };
+    const values = {
+      token: made,
+      contract: made,
+      actors,
+      amount: 10n ** 19n,
+      now: 1000n,
+      deadline: 1060n,
+      saved,
+    };
     const fill = filler(careful, values);
     const of = (name: string, type: typeof i128) => coerce(careful, type, `{${name}}`, "x", fill);
 
@@ -185,6 +198,8 @@ args = { amount = 1 }
     expect(of("amount", i128)).toBe(10n ** 19n);
     expect(of("amount*10", i128)).toBe(10n ** 20n);
     expect(of("now+3600", i128)).toBe(4600n);
+    expect(of("deadline", i128)).toBe(1060n);
+    expect(() => of("deadline", address)).toThrow("is a number");
     expect(of("id", i128)).toBe(42n);
     expect(() => of("amount+1", i128)).toThrow("unknown placeholder");
     expect(() => of("extra5", address)).toThrow("unknown placeholder");

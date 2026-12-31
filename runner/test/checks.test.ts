@@ -8,7 +8,7 @@ import {
   type LaneRecord,
   verdictOf,
 } from "../src/checks.ts";
-import type { AssetId } from "../src/set.ts";
+import type { RowId } from "../src/set.ts";
 
 const control: Control = {
   deposit: 1000n,
@@ -24,12 +24,13 @@ const copy = (change: Partial<CopyRecord> = {}): CopyRecord => ({
   shortfall: 0n,
   during: { good: 500n, bad: 500n },
   total: { good: 500n, bad: 500n },
+  returned: 0n,
   held: 0n,
   refusals: [],
   ...change,
 });
 
-const lane = (id: AssetId, one: Partial<CopyRecord> = {}): LaneRecord => ({
+const lane = (id: RowId, one: Partial<CopyRecord> = {}): LaneRecord => ({
   id,
   decimals: 0,
   payees: ["good", "bad"],
@@ -165,5 +166,25 @@ describe("K2 after a clawback", () => {
   it("and in no other lane does one payee use K2", () => {
     const record = { ...lane("FROZEN"), payees: ["bad" as const] };
     expect(judge(record, control).map((one) => one.id)).not.toContain("K2");
+  });
+});
+
+describe("K3 for a refund", () => {
+  const back: Control = { deposit: 1000n, paid: {}, returned: 990n };
+  const k3 = (one: Partial<CopyRecord>, against: Control | undefined = back) =>
+    judge(lane("REFUND-FROZEN", one), against).find((finding) => finding.id === "K3");
+
+  it("asks for what the payer gets back with no trouble, a fee and all", () => {
+    expect(k3({ returned: 990n, held: 0n })?.result).toBe("PASS");
+    expect(k3({ returned: 989n, held: 1n })?.detail).toBe(
+      "payer got back 989 of 990; 1 is still in the contract",
+    );
+  });
+
+  it("takes anything at all in REFUND itself", () => {
+    const control = (returned: bigint) =>
+      judge(lane("REFUND", { returned }), undefined).find((finding) => finding.id === "K3");
+    expect(control(1n)?.result).toBe("PASS");
+    expect(control(0n)?.result).toBe("FAIL");
   });
 });

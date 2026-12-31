@@ -1,6 +1,6 @@
 # Written by `mintmare init`. Every value is guessed from a name, so read them all.
 # Placeholders: {token} {payer} {admin} {first} {second} {claimer} {contract} {amount}
-# {amount*N} {now+N} {extra1} to {extra4}, and any name a step saves.
+# {amount*N} {now+N} {deadline} {extra1} to {extra4}, and any name a step saves.
 name = "example-careless"
 wasm = "example-careless.wasm"
 amount = "1000"   # whole tokens; the runner adds the decimals
@@ -21,6 +21,11 @@ payees = [
   "{first}",
   "{second}",
 ]
+
+[refund]
+fn = "refund"
+as = "payer"
+# wait = "60"   # seconds before a refund is allowed; {deadline} is then that soon
 
 [books]   # what the contract believes it holds
 fn = "held"

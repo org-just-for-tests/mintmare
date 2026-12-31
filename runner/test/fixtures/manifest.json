@@ -1,17 +1,17 @@
 {
   "example-careful.wasm": {
     "source": "mintmare-contracts/contracts/example-careful",
-    "tag": "m2",
-    "commit": "be87d6eda6386e3ea44f4dab9bf7fdefc35984a7",
+    "tag": "m10",
+    "commit": "29070053aac546fcec1f96735b5b60d57a47839a",
     "stellarCli": "30.1.0",
-    "sha256": "a1fea21d9479d06362f4b3551fdeb1a0dc5df97691038c0bd9f4a8d00e9e40cd"
+    "sha256": "6b672da33b2a2c308a9df45237a77b39ffce3611db714d3c0cc9186b967e3e1c"
   },
   "example-careless.wasm": {
     "source": "mintmare-contracts/contracts/example-careless",
-    "tag": "m2",
-    "commit": "be87d6eda6386e3ea44f4dab9bf7fdefc35984a7",
+    "tag": "m10",
+    "commit": "29070053aac546fcec1f96735b5b60d57a47839a",
     "stellarCli": "30.1.0",
-    "sha256": "4f037c3f2145c34a9deea14b094b5a2856bd29cf41a25859c99f7ef9e029cb8d"
+    "sha256": "4d761d6aeb0f84524ac37be4955bf3b1bd06eb322011df9f03e458554d3b4fb5"
   },
   "probe.wasm": {
     "source": "mintmare-contracts/contracts/probe",

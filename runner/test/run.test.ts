@@ -33,8 +33,19 @@ function adapterFor(kind: Kind, change: (text: string) => string = (text) => tex
 const people = () =>
   Object.fromEntries(PEOPLE.map((person) => [person, Keypair.random()])) as People;
 
-const run = (kind: Kind, faults: Faults = {}, only?: string[], change?: (text: string) => string) =>
-  runSet(adapterFor(kind, change), fakeChain(kind, faults), chosen(only), people, () => {});
+const run = (
+  kind: Kind,
+  faults: Faults = {},
+  only?: string[],
+  change?: (text: string) => string,
+) => {
+  const adapter = adapterFor(kind, change);
+  const ids = chosen(only, adapter.refund !== undefined);
+  return runSet(adapter, fakeChain(kind, faults), ids, people, () => {});
+};
+
+/** The adapter without its refund tables. */
+const noRefund = (text: string) => text.replace(/\n\[refund\][\s\S]*?(?=\n\[books\])/, "");
 
 const report = (outcome: Outcome): Report => ({
   ...outcome,
@@ -49,18 +60,67 @@ describe("a run on the fake network", () => {
   it.each(["careless", "careful"] as const)("gives section 12 for the %s escrow", async (kind) => {
     const outcome = await run(kind);
     expect(summary(outcome)).toEqual(EXPECTED[kind]);
-    expect(outcome.deployments).toBe(20);
+    expect(outcome.deployments).toBe(23);
     expect(exitCode(outcome)).toBe(kind === "careless" ? 1 : 0);
   });
 
   it("shows the numbers that prove every FAIL", async () => {
     const table = tableText(report(await run("careless")));
-    expect(table).toContain("FEE       FAIL  recorded 1000, received 990  K1 K2");
-    expect(table).toContain("NOOP      FAIL  recorded 1000, received 0  K1 K2");
+    expect(table).toContain("FEE             FAIL  recorded 1000, received 990  K1 K2");
+    expect(table).toContain("NOOP            FAIL  recorded 1000, received 0  K1 K2");
     expect(table).toContain("good got 0 of 500 in the payout with `bad` in trouble  K2");
     expect(table).toContain("nobody could be paid; 600 is stuck in the contract  K2");
-    expect(table).toContain("5 failed.");
+    expect(table).toContain("7 failed.");
     expect(table).toContain("need someone to accept a custom token");
+  });
+
+  it("says what a lost refund left behind", async () => {
+    const table = tableText(report(await run("careless", {}, ["refund-frozen"])));
+    const proof = "payer got back 0 of 1000; 1000 is still in the contract  K3";
+    expect(table).toContain(`REFUND-FROZEN   FAIL  ${proof}`);
+    expect(table).toContain("REFUND          PASS");
+  });
+
+  it("passes a refund that fails while the payer is in trouble and works afterwards", async () => {
+    const outcome = await run("careless", { plainRefund: true }, [
+      "refund-frozen",
+      "refund-notrust",
+    ]);
+    expect(summary(outcome)).toMatchObject({ "REFUND-FROZEN": "PASS", "REFUND-NOTRUST": "PASS" });
+    const calls = outcome.rows.at(-1)?.calls.map((one) => `${one.step} ${one.ok}`);
+    expect(calls?.slice(-2)).toEqual(["refund false", "refund again true"]);
+  });
+
+  it("judges no other refund when the refund fails with a good token", async () => {
+    const outcome = await run("careful", { noRefund: true });
+    expect(outcome.rows.map((row) => row.id).filter((id) => id.startsWith("REFUND"))).toEqual([
+      "REFUND",
+    ]);
+    expect(exitCode(outcome)).toBe(2);
+    const table = tableText(report(outcome));
+    expect(table).toContain("the refund was refused with error 7");
+    expect(table).toContain("so the other refund rows were not judged");
+  });
+
+  it("leaves the refund path out without [refund], and says so", async () => {
+    const outcome = await run("careful", {}, undefined, noRefund);
+    expect(outcome.rows).toHaveLength(9);
+    expect(outcome.deployments).toBe(20);
+    expect(tableText(report(outcome))).toContain("the adapter has no [refund]");
+    expect(() => chosen(["refund-frozen"])).toThrow("needs [refund]");
+  });
+
+  it("waits out `wait` before each refund", async () => {
+    const adapter = adapterFor("careful", (text) => text.replace(/# wait = "60"/, 'wait = "60"'));
+    const slept: number[] = [];
+    const chain = { ...fakeChain("careful"), sleep: async (ms: number) => void slept.push(ms) };
+    const outcome = await runSet(adapter, chain, chosen(undefined, true), people, () => {});
+    expect(summary(outcome)).toEqual(EXPECTED.careful);
+    expect(slept).toHaveLength(3);
+    for (const ms of slept) {
+      expect(ms).toBeGreaterThan(65_000);
+      expect(ms).toBeLessThanOrEqual(70_000);
+    }
   });
 
   it("says what a clawback left behind", async () => {

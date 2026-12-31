@@ -12,6 +12,9 @@ export const EXPECTED = {
     NOOP: "FAIL K1",
     DECIMALS: "PASS",
     TRAP: "PASS",
+    REFUND: "PASS",
+    "REFUND-FROZEN": "FAIL K3",
+    "REFUND-NOTRUST": "FAIL K3",
   },
   careful: {
     GOOD: "PASS",
@@ -23,6 +26,9 @@ export const EXPECTED = {
     NOOP: "PASS",
     DECIMALS: "PASS",
     TRAP: "PASS",
+    REFUND: "PASS",
+    "REFUND-FROZEN": "PASS",
+    "REFUND-NOTRUST": "PASS",
   },
 } as const;
 

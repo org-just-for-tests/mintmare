@@ -20,7 +20,7 @@ export const ACTORS = [
 export type Actor = (typeof ACTORS)[number];
 
 /** Names a saved value cannot take, because they already mean something. */
-const BUILT_IN = [...ACTORS, "token", "contract", "amount", "now"];
+const BUILT_IN = [...ACTORS, "token", "contract", "amount", "now", "deadline"];
 
 const table = z.record(z.string(), z.unknown()).default({});
 const step = z.strictObject({
@@ -31,6 +31,11 @@ const step = z.strictObject({
     .string()
     .regex(/^[a-z]\w*$/i, "a name made of letters, digits and _")
     .optional(),
+});
+const unsaved = step.omit({ save: true });
+const refund = unsaved.extend({
+  wait: z.string().regex(/^\d+$/, 'seconds in quotes, such as "60"').optional(),
+  claim: unsaved.optional(),
 });
 const books = z.strictObject({
   fn: z.string(),
@@ -45,6 +50,7 @@ const file = z.strictObject({
   deposit: step,
   payout: step,
   claim: step.optional(),
+  refund: refund.optional(),
   books: books.optional(),
 });
 // Checked apart from the rest: every JavaScript object already has a `constructor`.
@@ -70,15 +76,19 @@ export class AdapterError extends Error {
   }
 }
 
+/** The settings a table may hold, to suggest the right name for a wrong one. */
+function settingsAt(path: PropertyKey[]): string[] {
+  if (path.length === 0) return [...Object.keys(file.shape), "constructor"];
+  if (path[0] === "books") return Object.keys(books.shape);
+  if (path[0] !== "refund") return Object.keys(step.shape);
+  return Object.keys(path.length === 1 ? refund.shape : unsaved.shape);
+}
+
 function shapeProblems(error: z.ZodError, prefix: string): string[] {
-  const known = (path: PropertyKey[]) =>
-    path.length === 0
-      ? [...Object.keys(file.shape), "constructor"]
-      : Object.keys(path[0] === "books" ? books.shape : step.shape);
   return error.issues.map((issue) => {
     const where = [prefix, ...issue.path.map(String)].filter(Boolean).join(".");
     if (issue.code === "unrecognized_keys") {
-      const keys = issue.keys.map((key) => `\`${key}\`${suggest(key, known(issue.path))}`);
+      const keys = issue.keys.map((key) => `\`${key}\`${suggest(key, settingsAt(issue.path))}`);
       return `${where || "the adapter"}: unknown setting ${keys.join(", ")}`;
     }
     if (issue.message.endsWith("received undefined")) return `${where} is missing.`;
@@ -116,6 +126,8 @@ export interface Values {
   amount: bigint;
   /** Seconds since 1970. */
   now: bigint;
+  /** An hour from now, or sooner in a refund row. */
+  deadline: bigint;
   /** What earlier steps returned, by the name they saved it under. */
   saved: ReadonlyMap<string, { type: xdr.ScSpecTypeDef; value: unknown }>;
 }
@@ -145,6 +157,12 @@ export function filler(spec: contract.Spec, values: Values, missing: string[] = 
       token: values.token,
       contract: values.contract,
     };
+    if (name === "deadline") {
+      if (!isInteger(type)) {
+        throw new SettingError(`${where}: {${name}} is a number, not a ${typeName(type)}.`);
+      }
+      return coerce(spec, type, values.deadline, where, fill);
+    }
     const address = Object.hasOwn(addresses, name) ? addresses[name] : undefined;
     if (address !== undefined && !missing.includes(name)) {
       if (type.type !== "scSpecTypeAddress") {
@@ -185,6 +203,7 @@ function samples(amount: string, saved: Values["saved"]): Values {
     actors: Object.fromEntries(ACTORS.map((actor) => [actor, account])) as Values["actors"],
     amount: BigInt(amount) * 10_000_000n,
     now: BigInt(Math.floor(Date.now() / 1000)),
+    deadline: BigInt(Math.floor(Date.now() / 1000) + 3600),
     saved,
   };
 }
@@ -279,7 +298,7 @@ export function checkSettings(spec: contract.Spec, settings: Settings): string[]
     if (!exists(where, one.fn)) return;
     checkArgs(where, one.fn, one.args, missing);
     if (one.as === "claimer" && missing.includes("claimer")) {
-      problems.push(`${where}.as: \`claimer\` only exists in [claim].`);
+      problems.push(`${where}.as: \`claimer\` only exists in [claim] and [refund.claim].`);
     }
     if (one.save === undefined) return;
     const output = spec.getFunc(one.fn).outputs[0];
@@ -296,6 +315,10 @@ export function checkSettings(spec: contract.Spec, settings: Settings): string[]
   checkStep("deposit", settings.deposit, ["claimer"]);
   checkStep("payout", settings.payout, ["claimer"]);
   if (settings.claim) checkStep("claim", settings.claim, []);
+  if (settings.refund) {
+    checkStep("refund", settings.refund, ["claimer"]);
+    if (settings.refund.claim) checkStep("refund.claim", settings.refund.claim, []);
+  }
 
   const read = settings.books;
   if (read && exists("books", read.fn)) {

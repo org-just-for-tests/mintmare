@@ -77,6 +77,19 @@ export function sharedText(): string {
 
 export type AssetId = (typeof SET)[number]["id"];
 
+/** Rows about the payer getting money back. They run when the adapter has [refund]. */
+export const REFUNDS = [
+  { id: "REFUND", does: "The payer asks for their money back. The control for the next two." },
+  { id: "REFUND-FROZEN", does: "The payer is frozen after the deposit." },
+  { id: "REFUND-NOTRUST", does: "The payer closes their trustline after the deposit." },
+] as const;
+
+export type RefundId = (typeof REFUNDS)[number]["id"];
+/** One row of the table: a token of the set, or a refund. */
+export type RowId = AssetId | RefundId;
+
+export const isRefund = (id: RowId): id is RefundId => REFUNDS.some((row) => row.id === id);
+
 export function listText(): string {
   const entries = SET.map(
     (entry) =>
@@ -91,5 +104,9 @@ export function listText(): string {
     "NOTRUST, FROZEN, CLAWBACK and GATED are ordinary Stellar features. FEE, NOOP and TRAP",
     "are rarer and usually need someone to accept a custom token, so not every FAIL is an",
     "emergency.",
+    "",
+    "With [refund] in the adapter, three more rows ask whether the payer gets their money back:",
+    "",
+    ...REFUNDS.map((row) => `  ${row.id.padEnd(16)}${row.does}`),
   ].join("\n");
 }

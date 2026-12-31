@@ -10,6 +10,7 @@ import {
   type Keypair,
   Operation,
 } from "@stellar/stellar-sdk";
+import { amount } from "./checks.ts";
 import { call, deploy, type Net, send } from "./net.ts";
 
 export interface Roles {
@@ -103,13 +104,38 @@ export async function notrust(net: Net, roles: Roles): Promise<TestAsset> {
   return { ...made.asset, endTrouble: () => optIn(net, issuer, made.classicAsset, [bad]) };
 }
 
-export async function frozen(net: Net, roles: Roles): Promise<TestAsset> {
+async function freezing(net: Net, roles: Roles, who: Keypair): Promise<TestAsset> {
   const { issuer, payer, good, bad, others = [] } = roles;
   const made = await classic(net, issuer, "FROZEN", FLAGS.FROZEN);
   await optIn(net, issuer, made.classicAsset, [payer, good, bad, ...others]);
   const authorise = async (authorize: boolean) =>
-    void (await made.must("set_authorized", { id: bad.publicKey(), authorize }));
+    void (await made.must("set_authorized", { id: who.publicKey(), authorize }));
   return { ...made.asset, startTrouble: () => authorise(false), endTrouble: () => authorise(true) };
+}
+
+export const frozen = (net: Net, roles: Roles) => freezing(net, roles, roles.bad);
+
+/** For `REFUND-FROZEN`: the one frozen after the deposit is the payer. */
+export const payerFrozen = (net: Net, roles: Roles) => freezing(net, roles, roles.payer);
+
+/** For `REFUND-NOTRUST`: the payer closes their trustline after the deposit, and reopens it later. */
+export async function payerNotrust(net: Net, roles: Roles): Promise<TestAsset> {
+  const { issuer, payer, good, bad, others = [] } = roles;
+  const made = await classic(net, issuer, "NOTRUST");
+  const asset = made.classicAsset;
+  await optIn(net, issuer, asset, [payer, good, bad, ...others]);
+  const source = payer.publicKey();
+  return {
+    ...made.asset,
+    startTrouble: async () => {
+      // Only an empty trustline can be closed, so what the payer has left goes back to the issuer.
+      const left = await made.asset.balance(source);
+      const close = Operation.changeTrust({ asset, limit: "0", source });
+      const back = { destination: issuer.publicKey(), asset, amount: amount(left, 7), source };
+      await send(net, left > 0n ? [Operation.payment(back), close] : [close], [payer]);
+    },
+    endTrouble: () => optIn(net, issuer, asset, [payer]),
+  };
 }
 
 /** The issuer takes 40% of what each contract holds. That cannot be undone. */

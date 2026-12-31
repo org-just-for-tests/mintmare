@@ -1140,6 +1140,7 @@ Commit after each task, not after each milestone.
 - [ ] A README in all three repositories with a short example (on testnet the smallest useful run takes about two minutes, and `npx` downloads about 100 MB the first time), npm package with the built `oddcoin.wasm` and its hash, CI example tested in a separate repository.
 - [ ] Tag `0.1.0` in `mintmare-contracts` and `mintmare-testkit`.
 - **Gate:** `npx mintmare@0.1.0 run` works from an empty folder with a downloaded WASM and adapter.
+- **Done** on 31 December 2026. The published package is the tested file, byte for byte, and the CI example passes with it.
 
 Decided on 31 December 2026:
 
@@ -1151,7 +1152,7 @@ Decided on 31 December 2026:
 
 ### M9. The rest of the testkit (0.2)
 
-Started on 31 December 2026 while M8 waits: npm's sign-up page was restricting access, so `mintmare` is not published yet and M8's gate is still open.
+Started on 31 December 2026 while M8 waited for the npm publish.
 
 - [ ] `NOTRUST`, `CLAWBACK`, `GATED`, `DECIMALS` and `TRAP`, as in section 8.5.
 - [ ] Tag `0.2.0` in `mintmare-testkit`. crates.io is not part of this: it needs an account.
@@ -1220,7 +1221,8 @@ mintmare-testkit:      cargo fmt --check | cargo clippy --all-targets -- -D warn
 
 - [ ] For the local network, start Docker Desktop and wait until `docker info` answers. The command-line tool is installed (29.9.2), but `docker info` did not answer within a minute on 30 December 2026. Testnet works without Docker.
 - [ ] Run the gates in Git Bash. They use `&&`, which Windows PowerShell 5.1 does not accept.
-- [ ] Reserve `mintmare` on npm (needs your login and 2FA), and take `mintmare.com` early if you want it.
+- [x] Publish `mintmare` on npm (done on 31 December 2026).
+- [ ] Take `mintmare.com` early if you want it.
 - [ ] Decide who tells the bounty escrow team about the missing check, if you are not a maintainer there.
 - [ ] Add the shared set's secret to the `mintmare` repository as a GitHub secret named `MINTMARE_SHARED_SECRET`. It controls only worthless test tokens. In PowerShell: `Get-Content "$env:USERPROFILE\.mintmare\shared-secret" | gh secret set MINTMARE_SHARED_SECRET -R <organisation>/mintmare`
 

@@ -787,6 +787,8 @@ The code is in `runner/src/net.ts`, the one place that touches the network.
 | The network gave no answer | Throws `NetworkError`. It is ERROR, never FAIL |
 | Unknown function, wrong argument type | Throws as it is. It is the caller's mistake |
 
+**A busy server is asked again** (added 31 December 2026). A server with too many simulations waiting answers `preflight queue full; retry later`, on testnet and on a local network. The step is tried up to five more times, after 1, 2, 4, 8 and 16 seconds. Only a simulation gets that answer, which comes before a transaction is sent, so nothing is sent twice. A server still busy after that is a `NetworkError` like any other.
+
 **What the SDK (17.5.0) does that shaped this**
 
 - Classic assets are made by `makeClassic` in `runner/src/assets.ts`: flags first, then the asset contract. The order matters for clawback. The flags for each asset are in sections 2.3 and 5.

@@ -21,3 +21,4 @@
 - A shared public set of the tokens on testnet, printed by `mintmare shared` and kept alive by a weekly job.
 - Desk can switch `TRAP` on and off.
 - The npm package, two downloadable examples, and both examples on a local network in CI (Milestone 8).
+- A server that is too busy to simulate is asked again, so a run no longer marks a token ERROR for that.

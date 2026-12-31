@@ -93,7 +93,15 @@ export function unanswered(reason: string, cause?: unknown): Error {
   return new NetworkError(reason, { cause });
 }
 
-async function online<T>(step: () => Promise<T>): Promise<T> {
+// A server with too many simulations waiting says to come back later.
+const BUSY = "preflight queue full";
+const BUSY_WAITS = [1, 2, 4, 8, 16];
+
+/**
+ * A busy answer comes from a simulation, so the step has not sent its transaction and is safe to
+ * repeat.
+ */
+async function online<T>(step: () => Promise<T>, attempt = 0): Promise<T> {
   try {
     return await step();
   } catch (error) {
@@ -102,6 +110,11 @@ async function online<T>(step: () => Promise<T>): Promise<T> {
       throw new ContractFailure(error.message);
     }
     const reason = error instanceof Error ? error.message : JSON.stringify(error);
+    const wait = BUSY_WAITS[attempt];
+    if (wait !== undefined && reason.includes(BUSY)) {
+      await new Promise((done) => setTimeout(done, wait * 1000));
+      return online(step, attempt + 1);
+    }
     throw unanswered(reason, error);
   }
 }

@@ -106,6 +106,7 @@ async function online<T>(step: () => Promise<T>, attempt = 0): Promise<T> {
     return await step();
   } catch (error) {
     if (error instanceof ContractFailure || error instanceof NetworkError) throw error;
+    if (error instanceof TooLittle) throw error;
     if (error instanceof contract.AssembledTransaction.Errors.SimulationFailed) {
       throw new ContractFailure(error.message);
     }
@@ -234,6 +235,48 @@ function refusedInSimulation(tx: contract.AssembledTransaction<unknown>): void {
   }
 }
 
+/** Added to a simulation's estimate when the network says it was too small. Fees are in stroops. */
+const ROOM = { instructions: 2_000_000, bytes: 4000, fee: 5_000_000n };
+
+/** Failures that mean the transaction was given too little, not that a contract refused. */
+const TOO_LITTLE = [
+  "invokeHostFunctionResourceLimitExceeded",
+  "invokeHostFunctionInsufficientRefundableFee",
+];
+
+/** Still too little with room added. Neither a refusal nor the network's silence. */
+class TooLittle extends Error {
+  override name = "TooLittle";
+}
+
+function ranShort(done: rpc.Api.GetTransactionResponse | undefined): boolean {
+  if (done?.status !== rpc.Api.GetTransactionStatus.FAILED) return false;
+  const { result } = done.resultXdr;
+  if (result.type !== "txFailed") return false;
+  return result.value.some(
+    (op) =>
+      op.type === "opInner" &&
+      op.value.type === "invokeHostFunction" &&
+      TOO_LITTLE.includes(op.value.value.type),
+  );
+}
+
+/** Raises the resources a simulated transaction is about to be sent with. */
+function addRoom(tx: contract.AssembledTransaction<unknown>): void {
+  const data = tx.simulationData.transactionData;
+  const { instructions, diskReadBytes, writeBytes } = data.resources;
+  const wider = new SorobanDataBuilder(data)
+    .setResources(
+      instructions + ROOM.instructions,
+      diskReadBytes + ROOM.bytes,
+      writeBytes + ROOM.bytes,
+    )
+    .setResourceFee(BigInt(data.resourceFee) + ROOM.fee)
+    .build();
+  // The SDK sends what is kept here, and offers no way to ask for more.
+  Object.assign(tx, { simulationTransactionData: wider });
+}
+
 /**
  * Calls any contract function by name. Argument types come from the contract itself.
  * A failed call is returned. A network problem is thrown as `NetworkError`. `others` sign for
@@ -252,7 +295,7 @@ export async function call(
     const client = await online(() => clientFor(net, contractId, signer));
     // Wrong names or types are the caller's mistake, so they are thrown as they are.
     client.spec.funcArgsToScVals(fn, args);
-    return await online(async (): Promise<CallResult> => {
+    const attempt = async (room: boolean): Promise<CallResult> => {
       const tx = await contract.Client.invoke(client, fn, args);
       refusedInSimulation(tx);
       // For an error number the contract declares, `result` returns an `Err` instead of throwing.
@@ -272,15 +315,22 @@ export async function call(
         await tx.simulate();
         refusedInSimulation(tx);
       }
+      if (room) addRoom(tx);
       const sent = await tx.signAndSend();
       const done = sent.getTransactionResponse;
       const hash = sent.sendTransactionResponse?.hash ?? "";
+      if (ranShort(done)) {
+        // A failed transaction changes nothing, so it is safe to send the call again.
+        if (!room) return attempt(true);
+        throw new TooLittle(`${fn} needed more than was simulated, even with room added: ${hash}`);
+      }
       // A transaction can be accepted and then fail, so the status is read before the result.
       if (done?.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
         throw new ContractFailure(`transaction ${done?.status}: ${hash}`);
       }
       return { ok: true, value: plain(sent.result), hash };
-    });
+    };
+    return await online(() => attempt(false));
   } catch (error) {
     if (!(error instanceof ContractFailure)) throw error;
     return { ok: false, message: error.message, code: error.code, raisedBy: error.raisedBy };

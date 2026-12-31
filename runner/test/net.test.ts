@@ -1,4 +1,12 @@
-import { Account, Keypair, Networks, Operation, rpc } from "@stellar/stellar-sdk";
+import {
+  Account,
+  contract,
+  Keypair,
+  Networks,
+  Operation,
+  rpc,
+  SorobanDataBuilder,
+} from "@stellar/stellar-sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fundFromFaucet } from "../src/accounts.ts";
 import {
@@ -105,5 +113,70 @@ describe("contract error numbers", () => {
   it("reads the first one in a report", () => {
     expect(contractErrorCode("HostError: Error(Contract, #11) then Error(Contract, #1)")).toBe(11);
     expect(contractErrorCode("HostError: Error(WasmVm, InvalidAction)")).toBeUndefined();
+  });
+});
+
+describe("a budget that was too small", () => {
+  const failed = (code: string) => ({
+    status: rpc.Api.GetTransactionStatus.FAILED,
+    resultXdr: {
+      result: {
+        type: "txFailed",
+        value: [{ type: "opInner", value: { type: "invokeHostFunction", value: { type: code } } }],
+      },
+    },
+  });
+  const short = () => failed("invokeHostFunctionResourceLimitExceeded");
+  const worked = { status: rpc.Api.GetTransactionStatus.SUCCESS };
+
+  /** A contract whose transactions end as told. Returns the bytes each one could write. */
+  function answering(answers: unknown[]) {
+    const budgets: number[] = [];
+    const client = { spec: { funcArgsToScVals: () => [] } };
+    vi.spyOn(contract.Client, "from").mockResolvedValue(client as never);
+    vi.spyOn(contract.Client, "invoke").mockImplementation((async () => ({
+      result: null,
+      isReadCall: false,
+      simulationTransactionData: new SorobanDataBuilder()
+        .setResources(100, 200, 292)
+        .setResourceFee(1000n)
+        .build(),
+      get simulationData() {
+        return { transactionData: this.simulationTransactionData };
+      },
+      needsNonInvokerSigningBy: () => [],
+      async signAndSend() {
+        budgets.push(this.simulationData.transactionData.resources.writeBytes);
+        const done = answers.shift();
+        return {
+          getTransactionResponse: done,
+          sendTransactionResponse: { hash: "abc" },
+          result: 7n,
+        };
+      },
+    })) as never);
+    return budgets;
+  }
+  // A new signer each time, because clients are kept by signer.
+  const refund = () => call(LOCAL, someContract, Keypair.random(), "refund", {});
+
+  it("sends the call once more with room, and takes that answer", async () => {
+    const budgets = answering([short(), worked]);
+    await expect(refund()).resolves.toMatchObject({ ok: true, value: 7n });
+    expect(budgets).toEqual([292, 4292]);
+  });
+
+  it("never calls it a refusal, even when room does not help", async () => {
+    answering([short(), short()]);
+    const result = refund();
+    await expect(result).rejects.toThrow("even with room added");
+    await expect(result).rejects.not.toBeInstanceOf(ContractFailure);
+    await expect(result).rejects.not.toBeInstanceOf(NetworkError);
+  });
+
+  it("sends any other failure only once, as the contract's answer", async () => {
+    const budgets = answering([failed("invokeHostFunctionTrapped")]);
+    await expect(refund()).resolves.toMatchObject({ ok: false });
+    expect(budgets).toEqual([292]);
   });
 });

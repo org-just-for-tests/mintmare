@@ -1123,7 +1123,7 @@ Commit after each task, not after each milestone.
 - **Gate:** a person with only the README can freeze a test account using the Stellar command line.
 
 ### M8. Release
-- [ ] A README in all three repositories with a 60-second example, npm package with the built `oddcoin.wasm` and its hash, CI example tested in a separate repository.
+- [ ] A README in all three repositories with a short example (on testnet the smallest useful run takes about two minutes, and `npx` downloads about 100 MB the first time), npm package with the built `oddcoin.wasm` and its hash, CI example tested in a separate repository.
 - [ ] Tag `0.1.0` in `mintmare-contracts` and `mintmare-testkit`.
 - **Gate:** `npx mintmare@0.1.0 run` works from an empty folder with a downloaded WASM and adapter.
 

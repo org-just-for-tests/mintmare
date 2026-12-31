@@ -12,7 +12,7 @@ depositor = "{payer}"
 beneficiary = "{first}"
 token = "{token}"
 amount = "{amount}"
-deadline = "{now+3600}"
+deadline = "{deadline}"
 arbiter_fee_bps = 0
 
 [deposit]
@@ -23,6 +23,13 @@ as = "payer"
 fn = "release"
 as = "payer"
 [payout.args]
+caller = "{payer}"
+
+[refund]
+fn = "refund"
+as = "payer"
+wait = "60"                           # a refund opens at the deadline, so the refund rows bring it close
+[refund.args]
 caller = "{payer}"
 
 [books]                               # what the contract believes it holds

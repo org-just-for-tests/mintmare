@@ -35,7 +35,7 @@ repo_id = "1"
 issue = "1"
 token = "{token}"
 amount = "{amount}"
-deadline = "{now+3600}"
+deadline = "{deadline}"
 relayer_allowed = false
 
 [payout]
@@ -54,6 +54,21 @@ fn = "claim"
 as = "claimer"
 [claim.args]
 winner = "{claimer}"
+bounty_id = "{id}"
+
+[refund]
+fn = "refund"
+as = "payer"
+wait = "60"                           # a refund opens at the deadline, so the refund rows bring it close
+[refund.args]
+maintainer = "{payer}"
+bounty_id = "{id}"
+
+[refund.claim]                        # a refund that could not be sent is saved for this
+fn = "claim_maintainer"
+as = "payer"
+[refund.claim.args]
+maintainer = "{payer}"
 bounty_id = "{id}"
 
 [books]                               # what the contract believes it holds

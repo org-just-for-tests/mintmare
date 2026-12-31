@@ -5,7 +5,7 @@ which ones break it. Testnet and local network only, never mainnet.
 
 _Your contract works with a good token. Try these._
 
-## Try it in a minute
+## Try it
 
 You need Node 22.12 or newer. In an empty folder, download an escrow that is broken on purpose and its settings
 file, then run it against a token that freezes a payee. In Windows PowerShell, type `curl.exe` instead of `curl`.
@@ -16,7 +16,8 @@ curl -LO https://raw.githubusercontent.com/org-just-for-tests/mintmare/develop/a
 npx mintmare@0.1.0 run --config example-careless.toml --only FROZEN
 ```
 
-It makes its own tokens and accounts on testnet and prints:
+It takes about two minutes, and the first time `npx` also downloads about 100 MB. It makes its own tokens and
+accounts on testnet and prints:
 
 ```text
   GOOD      PASS
@@ -37,7 +38,8 @@ npx mintmare@0.1.0 run
 cannot. Read the file before you run it. It fits contracts where one account deposits and one or two are paid.
 
 Exit code 0 means no FAIL, 1 at least one FAIL, 2 bad settings or your contract failing with a normal token,
-3 network trouble. A network problem is never reported as a FAIL. The details and transaction links are in
+3 network trouble. A network problem is never reported as a FAIL. `--network local` runs against a Stellar
+network on your own machine or CI job, where a full run takes about a minute. The details and transaction links are in
 `.mintmare/report.json`.
 
 A FAIL can also mean the settings file is wrong, so check it against your contract before you report anything.

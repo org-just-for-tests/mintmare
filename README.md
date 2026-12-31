@@ -5,9 +5,33 @@ shows which ones break it. Testnet and local network only, never mainnet.
 
 *Your contract works with a good token. Try these.*
 
-**Status: Milestone 7.** A shared set of the tokens is on testnet, for trying by hand. `mintmare-testkit` has four of the tokens for Rust unit tests. `mintmare run` works on testnet, and on the two example escrows it gives the
-expected results. It has been run against two real escrows by other teams, with results not yet published. Nothing is on npm.
+**Status: Milestone 8.** `mintmare` 0.1.0 is ready, and not yet on npm. A shared set of the tokens is on testnet, for
+trying by hand. `mintmare-testkit` has four of the tokens for Rust unit tests. `mintmare run` works on testnet, and on the two example escrows it gives the
+expected results. It has been run against two real escrows by other teams, with results not yet published.
 The plan is in [BUILD.md](BUILD.md).
+
+## Try it
+
+Once 0.1.0 is on npm, with Node 22.12 or newer, in an empty folder (in Windows PowerShell, type `curl.exe`):
+
+```sh
+curl -LO https://raw.githubusercontent.com/org-just-for-tests/mintmare/develop/runner/test/fixtures/example-careless.wasm
+curl -LO https://raw.githubusercontent.com/org-just-for-tests/mintmare/develop/adapters/example-careless.toml
+npx mintmare@0.1.0 run --config example-careless.toml --only FROZEN
+```
+
+This runs an escrow that is broken on purpose against a token that freezes a payee. It takes about two minutes,
+and the first time `npx` also downloads about 100 MB.
+
+```text
+  GOOD      PASS
+  FROZEN    FAIL  good got 0 of 500 in the payout with `bad` in trouble  K2
+```
+
+## In CI
+
+[mintmare-ci-example](https://github.com/org-just-for-tests/mintmare-ci-example) runs every token against a
+contract in GitHub Actions, on a Stellar network inside the job. Copy its workflow.
 
 ## Repositories
 

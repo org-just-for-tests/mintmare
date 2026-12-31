@@ -11,9 +11,9 @@ You need Node 22.12 or newer. In an empty folder, download an escrow that is bro
 file, then run it against a token that freezes a payee. In Windows PowerShell, type `curl.exe` instead of `curl`.
 
 ```sh
-curl -LO https://raw.githubusercontent.com/org-just-for-tests/mintmare/0.3.0/runner/test/fixtures/example-careless.wasm
-curl -LO https://raw.githubusercontent.com/org-just-for-tests/mintmare/0.3.0/adapters/example-careless.toml
-npx mintmare@0.3.0 run --config example-careless.toml --only FROZEN
+curl -LO https://raw.githubusercontent.com/org-just-for-tests/mintmare/0.4.0/runner/test/fixtures/example-careless.wasm
+curl -LO https://raw.githubusercontent.com/org-just-for-tests/mintmare/0.4.0/adapters/example-careless.toml
+npx mintmare@0.4.0 run --config example-careless.toml --only FROZEN
 ```
 
 It takes about two minutes, and the first time `npx` also downloads about 100 MB. It makes its own tokens and
@@ -24,14 +24,14 @@ accounts on testnet and prints:
   FROZEN    FAIL  good got 0 of 500 in the payout with `bad` in trouble  K2
 ```
 
-One frozen account stopped everyone else from being paid. Leave out `--only` to try all nine tokens and the refunds, which takes
-several minutes. `npx mintmare@0.3.0 list` describes them.
+One frozen account stopped everyone else from being paid. Leave out `--only` to try all twelve tokens and the refunds, which takes
+several minutes. `npx mintmare@0.4.0 list` describes them.
 
 ## Your own contract
 
 ```sh
-npx mintmare@0.3.0 init --wasm your_contract.wasm   # writes mintmare.toml
-npx mintmare@0.3.0 run
+npx mintmare@0.4.0 init --wasm your_contract.wasm   # writes mintmare.toml
+npx mintmare@0.4.0 run
 ```
 
 `init` guesses from names which function takes the deposit and which pays out, and writes `TODO` where it

@@ -1073,7 +1073,7 @@ jobs:
         with: { network: local, enable: "core,horizon,rpc" }
       - uses: actions/setup-node@v7
         with: { node-version: 24 }
-      - run: npx --yes mintmare@0.3.0 run --network local
+      - run: npx --yes mintmare@0.4.0 run --network local
 ```
 
 `quickstart` has no release tags, so it is pinned to a commit.

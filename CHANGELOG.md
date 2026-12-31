@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0
+
+- Three more rows (Milestone 11). `LIAR`: after the deposit the token says OK and moves nothing for a while.
+  `GROWS`: your contract's balance grows by 10% on its own. `HUGE`: a deposit of 10^35 base units.
+- The example escrows changed to match. The careful one now checks its own balance after every transfer. The
+  careless one splits in basis points, which overflows on `HUGE`.
+- A run with many rows asks the testnet faucet twice.
+- `mintmare-testkit` 0.4.0: `liar`, `grows` and `grow(contract)`.
+
 ## 0.3.0
 
 - With `[refund]` in the adapter, three more rows ask whether the payer gets their money back when frozen or

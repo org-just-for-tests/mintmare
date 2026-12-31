@@ -5,8 +5,8 @@ shows which ones break it. Testnet and local network only, never mainnet.
 
 *Your contract works with a good token. Try these.*
 
-**Status: Milestone 10.** `mintmare` 0.3.0 is [on npm](https://www.npmjs.com/package/mintmare). A shared set of the tokens is on testnet, for
-trying by hand. `mintmare-testkit` 0.2.0 has all nine tokens for Rust unit tests. `mintmare run` works on testnet, and on the two example escrows it gives the
+**Status: Milestone 11.** `mintmare` 0.4.0 is [on npm](https://www.npmjs.com/package/mintmare). A shared set of the tokens is on testnet, for
+trying by hand. `mintmare-testkit` 0.4.0 has the same behaviours for Rust unit tests. `mintmare run` works on testnet, and on the two example escrows it gives the
 expected results. It has been run against two real escrows by other teams, with results not yet published.
 The plan is in [BUILD.md](BUILD.md).
 
@@ -15,9 +15,9 @@ The plan is in [BUILD.md](BUILD.md).
 With Node 22.12 or newer, in an empty folder (in Windows PowerShell, type `curl.exe`):
 
 ```sh
-curl -LO https://raw.githubusercontent.com/org-just-for-tests/mintmare/0.3.0/runner/test/fixtures/example-careless.wasm
-curl -LO https://raw.githubusercontent.com/org-just-for-tests/mintmare/0.3.0/adapters/example-careless.toml
-npx mintmare@0.3.0 run --config example-careless.toml --only FROZEN
+curl -LO https://raw.githubusercontent.com/org-just-for-tests/mintmare/0.4.0/runner/test/fixtures/example-careless.wasm
+curl -LO https://raw.githubusercontent.com/org-just-for-tests/mintmare/0.4.0/adapters/example-careless.toml
+npx mintmare@0.4.0 run --config example-careless.toml --only FROZEN
 ```
 
 This runs an escrow that is broken on purpose against a token that freezes a payee. It takes about two minutes,
@@ -75,7 +75,7 @@ rows.
 
 ## Trying the tokens by hand
 
-A shared set of the same tokens is on testnet. A contract called Desk is the admin of all of them and lets
+A shared set of nine of the tokens is on testnet (not yet `LIAR`, `GROWS` or `HUGE`). A contract called Desk is the admin of all of them and lets
 **anyone** use that role, so anyone can freeze or claw back anyone's test balance. Use it to see how a token
 behaves, not to test your contract: `mintmare run` makes its own tokens for that.
 
@@ -140,7 +140,7 @@ mintmare run                        # every token, using mintmare.toml
 mintmare run --only FROZEN,FEE      # some of them; GOOD always runs
 ```
 
-Here `mintmare` means `npx mintmare@0.3.0`. From a copy of this repository, use `node runner/dist/cli.js`, after
+Here `mintmare` means `npx mintmare@0.4.0`. From a copy of this repository, use `node runner/dist/cli.js`, after
 `pnpm install && pnpm build` in `runner`. A full run takes several minutes on testnet. It prints one line for each token, with the numbers
 behind every FAIL, and writes `.mintmare/report.json` with the transaction links.
 
@@ -156,7 +156,7 @@ cd runner
 pnpm install
 pnpm lint && pnpm typecheck && pnpm test   # no network
 pnpm gate:m1                               # on testnet: freeze a user, see error 11
-pnpm gate:m3                               # on testnet: list the set, then check all nine tokens
+pnpm gate:m3                               # on testnet: list the set, then check every token
 pnpm gate:m5                               # on testnet: both examples against the expected table, twice
 pnpm test:net                              # every test that needs testnet
 ```

@@ -5,14 +5,14 @@ shows which ones break it. Testnet and local network only, never mainnet.
 
 *Your contract works with a good token. Try these.*
 
-**Status: Milestone 8.** `mintmare` 0.1.0 is ready, and not yet on npm. A shared set of the tokens is on testnet, for
+**Status: Milestone 9.** `mintmare` 0.1.0 is [on npm](https://www.npmjs.com/package/mintmare). A shared set of the tokens is on testnet, for
 trying by hand. `mintmare-testkit` 0.2.0 has all nine tokens for Rust unit tests. `mintmare run` works on testnet, and on the two example escrows it gives the
 expected results. It has been run against two real escrows by other teams, with results not yet published.
 The plan is in [BUILD.md](BUILD.md).
 
 ## Try it
 
-Once 0.1.0 is on npm, with Node 22.12 or newer, in an empty folder (in Windows PowerShell, type `curl.exe`):
+With Node 22.12 or newer, in an empty folder (in Windows PowerShell, type `curl.exe`):
 
 ```sh
 curl -LO https://raw.githubusercontent.com/org-just-for-tests/mintmare/develop/runner/test/fixtures/example-careless.wasm
@@ -114,8 +114,8 @@ mintmare run                        # every token, using mintmare.toml
 mintmare run --only FROZEN,FEE      # some of them; GOOD always runs
 ```
 
-Until the npm package is published, `mintmare` means `node runner/dist/cli.js`, after `pnpm install && pnpm build`
-in `runner`. A full run takes several minutes on testnet. It prints one line for each token, with the numbers
+Here `mintmare` means `npx mintmare@0.1.0`. From a copy of this repository, use `node runner/dist/cli.js`, after
+`pnpm install && pnpm build` in `runner`. A full run takes several minutes on testnet. It prints one line for each token, with the numbers
 behind every FAIL, and writes `.mintmare/report.json` with the transaction links.
 
 Exit code 0 means no FAIL, 1 at least one FAIL, 2 bad settings or your contract failing with a normal token,

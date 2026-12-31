@@ -3,7 +3,7 @@ import { basename, relative, resolve } from "node:path";
 import { Command, Option } from "commander";
 import { listText, sharedText } from "./set.ts";
 
-export const VERSION = "0.3.0";
+export const VERSION = "0.4.0";
 
 const ADAPTER = "mintmare.toml";
 

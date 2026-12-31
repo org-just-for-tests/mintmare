@@ -1,6 +1,6 @@
 {
   "name": "mintmare",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Throw misbehaving Stellar tokens at your smart contract.",
   "license": "Apache-2.0",
   "repository": {

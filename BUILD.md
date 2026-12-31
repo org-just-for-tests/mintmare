@@ -1245,6 +1245,7 @@ The expected results are the last three rows of section 12.
 **Not in 0.3:** a refund as the way out after a clawback, and a payout that sends change back to a payer in trouble.
 
 - **Gate:** the three rows match section 12 on testnet, and on a local network in CI, twice in a row. The other nine rows are unchanged.
+- **Gate passed** on 31 December 2026, on testnet and on a local network.
 - **Release:** `mintmare` 0.3.0, published the same way as 0.1.0 (M8). The work stays on the `refunds` branch until it is on npm, because the 0.1.0 README downloads the example files from `develop` and 0.1.0 cannot read `[refund]`. From 0.3.0 on, the READMEs download them from the version's tag.
 
 ---

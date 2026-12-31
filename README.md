@@ -6,7 +6,7 @@ shows which ones break it. Testnet and local network only, never mainnet.
 *Your contract works with a good token. Try these.*
 
 **Status: Milestone 8.** `mintmare` 0.1.0 is ready, and not yet on npm. A shared set of the tokens is on testnet, for
-trying by hand. `mintmare-testkit` has four of the tokens for Rust unit tests. `mintmare run` works on testnet, and on the two example escrows it gives the
+trying by hand. `mintmare-testkit` 0.2.0 has all nine tokens for Rust unit tests. `mintmare run` works on testnet, and on the two example escrows it gives the
 expected results. It has been run against two real escrows by other teams, with results not yet published.
 The plan is in [BUILD.md](BUILD.md).
 

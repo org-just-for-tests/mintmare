@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `mintmare-testkit` 0.2.0: `notrust`, `clawback`, `gated`, `decimals` and `trap`, so all nine tokens work in Rust
+  unit tests (Milestone 9).
+
 ## 0.1.0
 
 - Project skeleton (Milestone 0).

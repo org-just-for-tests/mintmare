@@ -42,7 +42,7 @@ one to a frozen payer, and one to a payer who closed their trustline.
 
 Exit code 0 means no FAIL, 1 at least one FAIL, 2 bad settings or your contract failing with a normal token,
 3 network trouble. A network problem is never reported as a FAIL. `--network local` runs against a Stellar
-network on your own machine or CI job, where a full run takes about a minute. The details and transaction links are in
+network on your own machine or CI job, where a full run takes about a minute and a half. The details and transaction links are in
 `.mintmare/report.json`.
 
 A FAIL can also mean the settings file is wrong, so check it against your contract before you report anything.

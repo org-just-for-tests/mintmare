@@ -592,6 +592,31 @@ impl CarefulEscrow {
         Ok(deferred)
     }
 
+    /// Gives the payer back what is held. A payer who cannot be paid now can `claim` it later.
+    /// Returns how many refunds were saved for later: 0 or 1.
+    pub fn refund(e: Env) -> Result<u32, Error> {
+        let store = e.storage().instance();
+        let payer: Address = store.get(&Key::Payer).ok_or(Error::NotFunded)?;
+        payer.require_auth();
+        let token: Address = store.get(&Key::Token).ok_or(Error::NotFunded)?;
+        let held: i128 = store.get(&Key::Held).ok_or(Error::NotFunded)?;
+        let client = TokenClient::new(&e, &token);
+        let me = e.current_contract_address();
+
+        // the issuer may have clawed some back
+        let available = held.min(client.balance(&me));
+        store.set(&Key::Held, &0i128);
+
+        let paid = matches!(client.try_transfer(&me, &payer, &available), Ok(Ok(())));
+        if !paid {
+            let key = Key::Owed(payer);
+            let already: i128 = e.storage().persistent().get(&key).unwrap_or(0);
+            e.storage().persistent().set(&key, &(already + available));
+            return Ok(1);
+        }
+        Ok(0)
+    }
+
     pub fn claim(e: Env, payee: Address) -> Result<i128, Error> {
         payee.require_auth();
         let key = Key::Owed(payee.clone());
@@ -616,7 +641,7 @@ It has one gap on purpose, so keep it as a lesson in the README: `try_transfer` 
 
 ### 8.3 The careless escrow (the example that fails)
 
-The same three functions, written the way many first versions are: `deposit` records `amount` without checking, `payout` calls `transfer` in a loop and gives the last payee the remainder, there is no `claim`. (The remainder matters: without it, `DECIMALS` would fail.) Put a loud comment at the top: "Deliberately broken. Do not copy."
+The same three functions, written the way many first versions are: `deposit` records `amount` without checking, `payout` calls `transfer` in a loop and gives the last payee the remainder, there is no `claim`. Its `refund` for the payer (added in M10) uses `try_transfer`, ignores the answer and writes the money off. (The remainder matters: without it, `DECIMALS` would fail.) Put a loud comment at the top: "Deliberately broken. Do not copy."
 
 ### 8.4 Desk (for the shared public set only)
 
@@ -789,6 +814,8 @@ The code is in `runner/src/net.ts`, the one place that touches the network.
 
 **A busy server is asked again** (added 31 December 2026). A server with too many simulations waiting answers `preflight queue full; retry later`, on testnet and on a local network. The step is tried up to five more times, after 1, 2, 4, 8 and 16 seconds. Only a simulation gets that answer, which comes before a transaction is sent, so nothing is sent twice. A server still busy after that is a `NetworkError` like any other.
 
+**A budget that was too small is not a refusal** (added 31 December 2026). A transaction is sent with the resources its simulation measured. When a transfer fails inside it and the contract catches that, the network can need more than was measured, and the transaction fails with `resourceLimitExceeded`. The contract refused nothing, so the call is sent once more with room added. If that is still too little, the lane is ERROR, never FAIL. Found with the careless escrow's refund to a frozen payer on testnet: 516 bytes written, 292 measured. `mintmare` 0.1.0 reads this as a refusal.
+
 **What the SDK (17.5.0) does that shaped this**
 
 - Classic assets are made by `makeClassic` in `runner/src/assets.ts`: flags first, then the asset contract. The order matters for clawback. The flags for each asset are in sections 2.3 and 5.
@@ -808,7 +835,7 @@ The code is in `runner/src/net.ts`, the one place that touches the network.
 2. From it, create every other account with `createAccount` operations. This avoids about fifty faucet calls.
 3. Every lane has its own `issuer`, `payer`, `good`, `bad`, `admin` and four spare roles. Separate accounts also avoid sequence-number clashes between lanes.
 4. Keys live in memory only. `--keep` writes them to `.mintmare/keys.json` for debugging. The folder gets its own `.gitignore`, so git never sees it. No key is ever printed or put in the report.
-5. The `GOOD` lane's accounts get 500 test XLM each, the others 50. A contract that extends its own storage lifetime makes its first caller pay to keep all of its code alive: `init` of the first real contract costs 164 XLM. `GOOD` runs first and alone, so it pays. All ten lanes still fit in one faucet funding.
+5. The `GOOD` lane's accounts get 500 test XLM each, the others 50. A contract that extends its own storage lifetime makes its first caller pay to keep all of its code alive: `init` of the first real contract costs 164 XLM. `GOOD` runs first and alone, so it pays. All thirteen lanes, with the refund rows of 9.3, still fit in one faucet funding.
 6. A transaction refused because an account ran out of XLM is ERROR with exit code 2, and says so. It is not network trouble.
 
 ### 9.3 One lane, step by step
@@ -834,6 +861,8 @@ The `GOOD` lane runs first and alone. Its payouts show how the contract splits a
 `DECIMALS` runs the whole lane twice, with 0 and with 18 decimals.
 
 **`DECIMALS` always uses an odd amount.** An even amount splits 50/50 with nothing left over, so it cannot show a rounding loss. After adding the decimals, the runner adds 1 base unit if the result is even. With `amount = "1000"` that is 1001 for 0 decimals, and 1000 x 10^18 + 1 for 18 decimals. `{amount}` holds this value in the `DECIMALS` lane. Set the contract's own fee to 0 in the adapter where possible, because a fee can make the amount being split even again.
+
+**The refund rows** (M10). With `[refund]` in the adapter there are three more lanes, each with one fresh copy: `REFUND`, `REFUND-FROZEN` and `REFUND-NOTRUST`. All use a real asset. After the deposit the trouble starts, aimed at `payer`: nothing, frozen, or the rest of the balance sent back to the issuer and the trustline closed. The runner waits out `wait`, then calls the refund. In `REFUND`, a payer who got nothing claims straight away, if `[refund.claim]` is there. Then the trouble ends, and a payer who still has nothing claims, and if that pays nothing, asks for the refund again.
 
 ### 9.4 The checks
 
@@ -862,7 +891,8 @@ The `GOOD` lane runs first and alone. Its payouts show how the contract splits a
   - 600 left, first payee gets 500, the second share of 500 is saved: pass, with the NOTE. The note says 100 is still held and 500 is owed.
   - 600 left, the whole payout fails, and so does trying again: FAIL K2.
   - A contract that pays one person uses K2 here too, and in no other token: paid anything, pass with the NOTE. Paid nothing while it still holds tokens, FAIL K2.
-  - The runner only tries the adapter's payout and claim. Another way out, such as a refund, is not tried, so confirm by hand whether one works.
+  - The runner only tries the adapter's payout and claim. A refund is not tried after a clawback, so confirm by hand whether it works.
+- **The refund rows** use K3, K4 and K5. K3 asks: after the trouble, did `payer` get back what they got in `REFUND`? In `REFUND` itself anything above 0 counts. A refund that fails while the payer cannot be paid is correct, if nothing changes and it works afterwards. If `REFUND` does not pass, the other two are not shown as results, and the run ends with exit code 2.
 - **"Got their share"** (K2, K3) means at least what that payee got with `GOOD`, in proportion to the deposit. In `FEE` and `NOOP`, anything above 0 counts, because the token itself changes the sum.
 - **A refused setup step or deposit** leaves nothing else to test. `GOOD`: FAIL. `GATED`: K4 and K6. `FEE`, `NOOP`: PASS. Any other: a NOTE saying where it was refused.
 - K1 needs the adapter's `books` entry. Without it the result is SKIP, and the report says what to add. An entry that is there but cannot be read makes the lane ERROR.
@@ -969,10 +999,12 @@ token = "{token}"
 
 **Added in M4**
 
+- `[refund]` (M10) is a step for the refund rows, with an optional `wait` in seconds and an optional `[refund.claim]` step.
+- `{deadline}` (M10) is one hour from now, or `wait` seconds from now in the refund rows.
 - A contract with a constructor takes its arguments from `[constructor.args]`. It is deployed by `admin`.
 - `wasm` is relative to the folder the adapter is in.
 - A placeholder is the whole value: `"{id}"` works, `"bounty-{id}"` does not.
-- `as` is `payer`, `admin`, `first`, `second`, `extra1` to `extra4`, or `claimer` (only in `[claim]`).
+- `as` is `payer`, `admin`, `first`, `second`, `extra1` to `extra4`, or `claimer` (only in `[claim]`, and in `[refund.claim]`, where it is `payer`).
 - `save` takes a new name, and the value can be used in the steps after it.
 - `pick` is a position in a tuple or a list, or a field name of a struct. `[books]` must end at a whole number.
 - An optional argument that is left out means "none". Bytes are written as hex. An enum is its name, or `{ tag = "Name", values = [...] }` when it carries values.
@@ -1022,7 +1054,7 @@ jobs:
         with: { network: local, enable: "core,horizon,rpc" }
       - uses: actions/setup-node@v7
         with: { node-version: 24 }
-      - run: npx --yes mintmare@0.1.0 run --network local
+      - run: npx --yes mintmare@0.3.0 run --network local
 ```
 
 `quickstart` has no release tags, so it is pinned to a commit.
@@ -1044,6 +1076,9 @@ These are the runner's own test. The contract behaviour behind these rows was pr
 | NOOP | FAIL K1 | PASS |
 | DECIMALS | PASS * | PASS |
 | TRAP | PASS (nothing is lost, and paying again works later) | PASS |
+| REFUND | PASS | PASS |
+| REFUND-FROZEN | FAIL K3 | PASS |
+| REFUND-NOTRUST | FAIL K3 | PASS |
 
 A cell names the first check that fails. The careless `FEE` and `NOOP` lanes also fail K2: the payout asks for more than the contract holds, so nobody is paid. The table of a run lists both.
 
@@ -1158,6 +1193,59 @@ Started on 31 December 2026 while M8 waited for the npm publish.
 - [ ] Tag `0.2.0` in `mintmare-testkit`. crates.io is not part of this: it needs an account.
 - **Gate:** `cargo test` in `mintmare-testkit`. For all the tokens, the two examples behave as in section 12.
 - **Done** on 31 December 2026.
+
+---
+
+### M10. The refund path (0.3)
+
+The question: can the **payer** still get their money back if they are frozen, or closed their trustline, after paying in?
+
+**Rows.** Three more, when the adapter has `[refund]`. Each deploys its own fresh copy, deposits, and asks for a refund.
+
+| Row | The trouble, after the deposit |
+|---|---|
+| `REFUND` | None. This is the control for the other two |
+| `REFUND-FROZEN` | The issuer freezes `payer` |
+| `REFUND-NOTRUST` | `payer` sends the rest of their balance back to the issuer and closes their trustline |
+
+The refund is tried with the trouble on. Then the trouble ends. If `payer` still has nothing, `[refund.claim]` is tried, when there is one, and then the refund again.
+
+**Checks.** A refund that fails while the payer cannot be paid is correct, as long as nothing changes and it works afterwards. Saving it for a later claim is correct too.
+
+- K3: when the trouble ended, did `payer` get back what they got in `REFUND`?
+- K4: if a call failed, did books and balances stay the same?
+- K5: is the total never more than what was minted?
+
+If `REFUND` fails, the other two are not shown as results.
+
+**Adapter.**
+
+```toml
+[refund]
+fn = "refund"
+as = "payer"
+wait = "60"            # optional: seconds after the deposit before the contract allows a refund
+[refund.args]
+bounty_id = "{id}"
+
+[refund.claim]         # optional: how the payer collects a refund that was saved
+fn = "claim_maintainer"
+as = "payer"
+[refund.claim.args]
+maintainer = "{payer}"
+bounty_id = "{id}"
+```
+
+`{deadline}` is a new placeholder: one hour from now, or `wait` seconds from now in the refund rows. Without `[refund]` nothing changes, and the run says the refund path was not tested.
+
+**Examples.** Both escrows get a `refund` for the payer. The careless one uses `try_transfer`, ignores the answer and writes the money off. The careful one saves a failed refund for `claim`.
+
+The expected results are the last three rows of section 12.
+
+**Not in 0.3:** a refund as the way out after a clawback, and a payout that sends change back to a payer in trouble.
+
+- **Gate:** the three rows match section 12 on testnet, and on a local network in CI, twice in a row. The other nine rows are unchanged.
+- **Release:** `mintmare` 0.3.0, published the same way as 0.1.0 (M8). The work stays on the `refunds` branch until it is on npm, because the 0.1.0 README downloads the example files from `develop` and 0.1.0 cannot read `[refund]`. From 0.3.0 on, the READMEs download them from the version's tag.
 
 ---
 

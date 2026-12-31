@@ -139,6 +139,19 @@ describe("a run on the fake network", () => {
     expect(table).toContain("so the other refund rows were not judged");
   });
 
+  it("does not blame the refund when the network lost its row", async () => {
+    const network = (id: string, fn: string) =>
+      id === "REFUND" && fn === "refund" ? new NetworkError("fetch failed") : undefined;
+    const outcome = await run("careful", { network });
+    expect(outcome.rows.find((row) => row.id === "REFUND")?.verdict).toBe("ERROR");
+    expect(exitCode(outcome)).toBe(3);
+    const table = tableText(report(outcome));
+    expect(table).toContain(
+      "REFUND could not be tested, so the other refund rows were not judged.",
+    );
+    expect(table).not.toContain("does not work");
+  });
+
   it("leaves the refund path out without [refund], and says so", async () => {
     const outcome = await run("careful", {}, undefined, noRefund);
     expect(outcome.rows).toHaveLength(12);

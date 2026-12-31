@@ -144,7 +144,9 @@ export async function runSet(
     });
   const refund = rows.find((found) => found.id === "REFUND");
   const broken = refund !== undefined && refund.verdict !== "PASS";
-  const refunds = adapter.refund ? (broken ? "failed" : undefined) : "untested";
+  // An ERROR says nothing about the contract, so it must not be reported as a refund that fails.
+  const why = refund?.verdict === "ERROR" ? "unfinished" : "failed";
+  const refunds = adapter.refund ? (broken ? why : undefined) : "untested";
   return {
     rows: [good, ...rows.filter((found) => !broken || !isRefund(found.id) || found === refund)],
     controlPassed: true,

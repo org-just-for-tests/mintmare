@@ -7,6 +7,7 @@
 - The example escrows changed to match. The careful one now checks its own balance after every transfer. The
   careless one splits in basis points, which overflows on `HUGE`.
 - A run with many rows asks the testnet faucet twice.
+- A `REFUND` row the network lost no longer says the refund does not work with a normal token.
 - `mintmare-testkit` 0.4.0: `liar`, `grows` and `grow(contract)`.
 
 ## 0.3.0

@@ -19,8 +19,8 @@ export interface Outcome {
   rows: Row[];
   /** False when GOOD did not pass, so nothing else means anything. */
   controlPassed: boolean;
-  /** Why the refund rows say nothing: no [refund], or `REFUND` itself did not pass. */
-  refunds?: "untested" | "failed";
+  /** Why the refund rows say nothing: no [refund], or `REFUND` itself failed or was not finished. */
+  refunds?: "untested" | "failed" | "unfinished";
   deployments: number;
 }
 
@@ -97,10 +97,11 @@ export function tableText(report: Report): string {
         "FEE, NOOP, TRAP, LIAR, GROWS and HUGE are rare and need someone to accept a custom token.",
       );
     }
+    const rest = "so the other refund rows were not judged";
     if (report.refunds === "failed") {
-      const rest = "so the other refund rows were not judged";
       out.push(`The refund does not work with a normal token, ${rest}.`);
     }
+    if (report.refunds === "unfinished") out.push(`REFUND could not be tested, ${rest}.`);
     if (report.refunds === "untested") {
       out.push("The refund path was not tested: the adapter has no [refund].");
     }

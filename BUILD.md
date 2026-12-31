@@ -192,8 +192,11 @@ A **trustline** is an account's opt-in to hold an asset. Contracts do not need o
 | `NOOP` | Says OK, moves nothing | `OddCoin` | Notices that nothing arrived |
 | `DECIMALS` | 0 decimals, then 18, with an amount that does not split evenly | `OddCoin` | No rounding loss, no overflow |
 | `TRAP` | Works on deposit, crashes on payout | `OddCoin` | Does not lose track of the money |
+| `LIAR` | Normal on deposit, then says OK and moves nothing (M11) | `OddCoin` | Notices, and still owes the money |
+| `GROWS` | The contract's balance grows by 10% on its own (M11) | `OddCoin` | Pays everyone as usual |
+| `HUGE` | A deposit of 10^35 base units (M11) | `OddCoin` | Pays it out, or refuses it |
 
-**How likely are these in real life?** The first four real-asset cases are ordinary Stellar features. Fee-taking tokens, NOOP and TRAP are rarer and usually need someone to accept a custom token. Say this in the README and in results, so nobody treats every FAIL as an emergency.
+**How likely are these in real life?** The first four real-asset cases are ordinary Stellar features. Fee-taking tokens, NOOP, TRAP, LIAR, GROWS and HUGE are rarer and usually need someone to accept a custom token. Say this in the README and in results, so nobody treats every FAIL as an emergency.
 
 ---
 
@@ -531,6 +534,13 @@ enum Key {
     Owed(Address),
 }
 
+/// Sends `amount` and says whether it really left. A token can answer OK and move nothing.
+fn send(client: &TokenClient, from: &Address, to: &Address, amount: i128) -> bool {
+    let before = client.balance(from);
+    let answered = matches!(client.try_transfer(from, to, &amount), Ok(Ok(())));
+    answered && before - client.balance(from) >= amount
+}
+
 #[contract]
 pub struct CarefulEscrow;
 
@@ -557,7 +567,8 @@ impl CarefulEscrow {
         Ok(received)
     }
 
-    /// Splits equally. One bad payee never blocks the others. Returns how many shares were saved for later.
+    /// Splits equally. One bad payee never blocks the others. Returns how many shares were saved
+    /// for later.
     pub fn payout(e: Env, payees: Vec<Address>) -> Result<u32, Error> {
         let store = e.storage().instance();
         let payer: Address = store.get(&Key::Payer).ok_or(Error::NotFunded)?;
@@ -581,8 +592,7 @@ impl CarefulEscrow {
             let last = i as i128 == count - 1;
             let share = if last { left } else { available / count };
             left -= share;
-            let paid = matches!(client.try_transfer(&me, &payee, &share), Ok(Ok(())));
-            if !paid {
+            if !send(&client, &me, &payee, share) {
                 let key = Key::Owed(payee);
                 let already: i128 = e.storage().persistent().get(&key).unwrap_or(0);
                 e.storage().persistent().set(&key, &(already + share));
@@ -607,8 +617,7 @@ impl CarefulEscrow {
         let available = held.min(client.balance(&me));
         store.set(&Key::Held, &0i128);
 
-        let paid = matches!(client.try_transfer(&me, &payer, &available), Ok(Ok(())));
-        if !paid {
+        if !send(&client, &me, &payer, available) {
             let key = Key::Owed(payer);
             let already: i128 = e.storage().persistent().get(&key).unwrap_or(0);
             e.storage().persistent().set(&key, &(already + available));
@@ -620,11 +629,18 @@ impl CarefulEscrow {
     pub fn claim(e: Env, payee: Address) -> Result<i128, Error> {
         payee.require_auth();
         let key = Key::Owed(payee.clone());
-        let owed: i128 = e.storage().persistent().get(&key).ok_or(Error::NothingOwed)?;
-        let token: Address = e.storage().instance().get(&Key::Token).ok_or(Error::NotFunded)?;
+        let owed: i128 = e
+            .storage()
+            .persistent()
+            .get(&key)
+            .ok_or(Error::NothingOwed)?;
+        let token: Address = e
+            .storage()
+            .instance()
+            .get(&Key::Token)
+            .ok_or(Error::NotFunded)?;
         let me = e.current_contract_address();
-        let sent = TokenClient::new(&e, &token).try_transfer(&me, &payee, &owed);
-        if !matches!(sent, Ok(Ok(()))) {
+        if !send(&TokenClient::new(&e, &token), &me, &payee, owed) {
             return Err(Error::StillBlocked);
         }
         e.storage().persistent().remove(&key);
@@ -637,11 +653,11 @@ impl CarefulEscrow {
 }
 ```
 
-It has one gap on purpose, so keep it as a lesson in the README: `try_transfer` returning OK does not prove money moved. A token that starts lying **after** the deposit would still fool the payout. `NOOP` in 0.1 lies from the start, and this contract refuses it.
+Keep the lesson in the README: `try_transfer` returning OK does not prove money moved, which is why it looks at its own balance after every transfer (closed in M11; until then this gap was left on purpose). A token that also lies about balances would still fool it.
 
 ### 8.3 The careless escrow (the example that fails)
 
-The same three functions, written the way many first versions are: `deposit` records `amount` without checking, `payout` calls `transfer` in a loop and gives the last payee the remainder, there is no `claim`. Its `refund` for the payer (added in M10) uses `try_transfer`, ignores the answer and writes the money off. (The remainder matters: without it, `DECIMALS` would fail.) Put a loud comment at the top: "Deliberately broken. Do not copy."
+The same three functions, written the way many first versions are: `deposit` records `amount` without checking, `payout` calls `transfer` in a loop and gives the last payee the remainder, there is no `claim`. Its `refund` for the payer (added in M10) uses `try_transfer`, ignores the answer and writes the money off. It works out shares in basis points, multiplying before dividing, which overflows on a very large deposit (M11). (The remainder matters: without it, `DECIMALS` would fail.) Put a loud comment at the top: "Deliberately broken. Do not copy."
 
 ### 8.4 Desk (for the shared public set only)
 
@@ -835,7 +851,7 @@ The code is in `runner/src/net.ts`, the one place that touches the network.
 2. From it, create every other account with `createAccount` operations. This avoids about fifty faucet calls.
 3. Every lane has its own `issuer`, `payer`, `good`, `bad`, `admin` and four spare roles. Separate accounts also avoid sequence-number clashes between lanes.
 4. Keys live in memory only. `--keep` writes them to `.mintmare/keys.json` for debugging. The folder gets its own `.gitignore`, so git never sees it. No key is ever printed or put in the report.
-5. The `GOOD` lane's accounts get 500 test XLM each, the others 50. A contract that extends its own storage lifetime makes its first caller pay to keep all of its code alive: `init` of the first real contract costs 164 XLM. `GOOD` runs first and alone, so it pays. All thirteen lanes, with the refund rows of 9.3, still fit in one faucet funding.
+5. The `GOOD` lane's accounts get 500 test XLM each, the others 50. A contract that extends its own storage lifetime makes its first caller pay to keep all of its code alive: `init` of the first real contract costs 164 XLM. `GOOD` runs first and alone, so it pays. The thirteen lanes of 0.3 fit in one faucet funding. The sixteen of 0.4 take two.
 6. A transaction refused because an account ran out of XLM is ERROR with exit code 2, and says so. It is not network trouble.
 
 ### 9.3 One lane, step by step
@@ -881,6 +897,9 @@ The `GOOD` lane runs first and alone. Its payouts show how the contract splits a
 |---|---|
 | GOOD | K1 to K5, and both payees are paid in the normal way |
 | NOTRUST, FROZEN, TRAP | K2 (not for TRAP, where nobody can be paid), K3, K4, K5 |
+| LIAR | K3 for both payees, since both are cheated, K4, K5 |
+| GROWS | K2, K3, K4, K5. The growth counts as minted. What is left in the contract is a **NOTE** |
+| HUGE | K1 to K5, with both payees paid as with GOOD. A refused deposit is a NOTE |
 | CLAWBACK | K2 in its clawback form (below) and K5. A shortfall in the books right after the clawback is a **NOTE**, because no contract can stop an issuer. The note says how much is missing and how much each payee got |
 | GATED | K4, K6 |
 | FEE, NOOP | Refusing the deposit is a PASS. Otherwise K1, K2, K5 |
@@ -1076,6 +1095,9 @@ These are the runner's own test. The contract behaviour behind these rows was pr
 | NOOP | FAIL K1 | PASS |
 | DECIMALS | PASS * | PASS |
 | TRAP | PASS (nothing is lost, and paying again works later) | PASS |
+| LIAR | FAIL K3 | PASS |
+| GROWS | NOTE | NOTE |
+| HUGE | FAIL K2 | PASS |
 | REFUND | PASS | PASS |
 | REFUND-FROZEN | FAIL K3 | PASS |
 | REFUND-NOTRUST | FAIL K3 | PASS |
@@ -1248,6 +1270,40 @@ The expected results are the last three rows of section 12.
 - **Gate passed** on 31 December 2026, on testnet and on a local network.
 - **Released** on 31 December 2026. The published package is the tested file, byte for byte.
 - **Release:** `mintmare` 0.3.0, published the same way as 0.1.0 (M8). The work stays on the `refunds` branch until it is on npm, because the 0.1.0 README downloads the example files from `develop` and 0.1.0 cannot read `[refund]`. From 0.3.0 on, the READMEs download them from the version's tag.
+
+### M11. More behaviours (0.4)
+
+Three more rows. All use `OddCoin` as it is, so no token contract changes.
+
+| Row | What happens | What a good contract does |
+|---|---|---|
+| `LIAR` | The token is normal for the deposit. Then it says OK and moves nothing, until the trouble ends | Notices that nothing moved, and still owes the money |
+| `GROWS` | After the deposit the contract's balance grows by 10%, with no transfer | Pays everyone as usual. It does not insist that its balance matches its books |
+| `HUGE` | A deposit of 10^35 base units, with 18 decimals. No trouble | Pays it out, or refuses the deposit |
+
+A balance that shrinks by itself is what `CLAWBACK` already does, so there is no row for it.
+
+**Checks.**
+
+- `LIAR`: K3 for **both** payees, since both are cheated. K4, K5.
+- `GROWS`: K2, K3, K4, K5. K5 counts the growth as minted. What is left in the contract is a **NOTE**, never a FAIL: no contract can be expected to hand out money it did not record.
+- `HUGE`: K1 to K5, with both payees paid as in `GOOD`. A refused deposit is a NOTE.
+
+**Why 10^35.** An `i128` holds about 1.7 x 10^38. Multiplying 10^35 by basis points overflows it, so a contract that works out shares that way takes the deposit and then cannot pay it out.
+
+**Examples.** Both need a change.
+
+- The careless escrow works out shares with basis points, as many first versions do. Its other results do not change.
+- The careful escrow closes the gap left in it on purpose (8.2): after each transfer it looks at its own balance, and treats money that did not leave as not paid.
+
+The expected results are in section 12. Neither example fails `GROWS`. It is there for contracts that do insist, and the offline tests cover that failure.
+
+**Also.** `mintmare-testkit` gets `liar` and `grows`. A run with sixteen lanes needs more test XLM than one faucet funding gives, so it takes two.
+
+**Not in 0.4:** a token whose `balance` lies too (no contract can see through that), these three on the refund path, and new tokens in the shared set.
+
+- **Gate:** all fifteen rows match section 12, the earlier twelve unchanged, on testnet and on a local network in CI, twice in a row.
+- **Release:** `mintmare` 0.4.0 and `mintmare-testkit` 0.4.0.
 
 ---
 

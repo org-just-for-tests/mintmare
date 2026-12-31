@@ -1,7 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
+- With `[refund]` in the adapter, three more rows ask whether the payer gets their money back when frozen or
+  without a trustline (Milestone 10). `{deadline}` and `wait` are for contracts that open refunds late.
+- A call that runs out of the resources its simulation measured is sent again with room, instead of being read
+  as the contract refusing it.
 - `mintmare-testkit` 0.2.0: `notrust`, `clawback`, `gated`, `decimals` and `trap`, so all nine tokens work in Rust
   unit tests (Milestone 9).
 

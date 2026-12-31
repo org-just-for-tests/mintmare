@@ -5,7 +5,7 @@ shows which ones break it. Testnet and local network only, never mainnet.
 
 *Your contract works with a good token. Try these.*
 
-**Status: Milestone 9.** `mintmare` 0.1.0 is [on npm](https://www.npmjs.com/package/mintmare). A shared set of the tokens is on testnet, for
+**Status: Milestone 10.** `mintmare` 0.3.0 is [on npm](https://www.npmjs.com/package/mintmare). A shared set of the tokens is on testnet, for
 trying by hand. `mintmare-testkit` 0.2.0 has all nine tokens for Rust unit tests. `mintmare run` works on testnet, and on the two example escrows it gives the
 expected results. It has been run against two real escrows by other teams, with results not yet published.
 The plan is in [BUILD.md](BUILD.md).
@@ -15,9 +15,9 @@ The plan is in [BUILD.md](BUILD.md).
 With Node 22.12 or newer, in an empty folder (in Windows PowerShell, type `curl.exe`):
 
 ```sh
-curl -LO https://raw.githubusercontent.com/org-just-for-tests/mintmare/develop/runner/test/fixtures/example-careless.wasm
-curl -LO https://raw.githubusercontent.com/org-just-for-tests/mintmare/develop/adapters/example-careless.toml
-npx mintmare@0.1.0 run --config example-careless.toml --only FROZEN
+curl -LO https://raw.githubusercontent.com/org-just-for-tests/mintmare/0.3.0/runner/test/fixtures/example-careless.wasm
+curl -LO https://raw.githubusercontent.com/org-just-for-tests/mintmare/0.3.0/adapters/example-careless.toml
+npx mintmare@0.3.0 run --config example-careless.toml --only FROZEN
 ```
 
 This runs an escrow that is broken on purpose against a token that freezes a payee. It takes about two minutes,
@@ -46,6 +46,32 @@ contract in GitHub Actions, on a Stellar network inside the job. Copy its workfl
 `mintmare init --wasm your_contract.wasm` reads your contract and writes `mintmare.toml`: which function takes
 the deposit, which one pays out, and what to pass them. It guesses from names and writes `TODO` where it
 cannot, so read it before you use it. The rules are in [BUILD.md](BUILD.md), section 10.
+
+## Getting money back
+
+Can the payer still get their money back if they are frozen, or closed their trustline, after paying in? Add
+`[refund]` to the settings file and three more rows ask: `REFUND` with nothing wrong, `REFUND-FROZEN` and
+`REFUND-NOTRUST`. A refund that fails while the payer cannot be paid is fine, as long as they can have the money
+once they can be paid again.
+
+```toml
+[refund]
+fn = "refund"
+as = "payer"
+wait = "60"                # only if refunds open later: seconds to wait after the deposit
+[refund.args]
+bounty_id = "{id}"
+
+[refund.claim]             # only if a failed refund is saved for the payer to collect
+fn = "claim_maintainer"
+as = "payer"
+[refund.claim.args]
+maintainer = "{payer}"
+bounty_id = "{id}"
+```
+
+For a contract with a deadline, pass `"{deadline}"`: an hour from now, or `wait` seconds from now in the refund
+rows.
 
 ## Trying the tokens by hand
 
@@ -114,7 +140,7 @@ mintmare run                        # every token, using mintmare.toml
 mintmare run --only FROZEN,FEE      # some of them; GOOD always runs
 ```
 
-Here `mintmare` means `npx mintmare@0.1.0`. From a copy of this repository, use `node runner/dist/cli.js`, after
+Here `mintmare` means `npx mintmare@0.3.0`. From a copy of this repository, use `node runner/dist/cli.js`, after
 `pnpm install && pnpm build` in `runner`. A full run takes several minutes on testnet. It prints one line for each token, with the numbers
 behind every FAIL, and writes `.mintmare/report.json` with the transaction links.
 

@@ -27,7 +27,7 @@ const TRAPPED = 4;
 
 const CASES = [
   ...["GOOD", "NOTRUST", "FROZEN", "CLAWBACK", "GATED", "FEE", "NOOP", "TRAP"],
-  ...["DECIMALS0", "DECIMALS18"],
+  ...["DECIMALS0", "DECIMALS18", "LIAR", "GROWS", "HUGE"],
 ] as const;
 const NAMES = ["issuer", "payer", "good", "bad"] as const;
 
@@ -241,5 +241,42 @@ describe.concurrent("each token of the set", { timeout: 420_000 }, () => {
     await b.asset.endTrouble();
     await b.works(b.payOut(b.good, 200n));
     await b.balancesAre({ good: 300n, probe: 300n });
+  });
+
+  it("LIAR: says OK and moves nothing during the trouble, and only then", async ({ expect }) => {
+    const b = await bench(expect, "LIAR", assets.liar);
+    await b.asset.mint(b.payer, 1000n);
+    await b.works(b.deposit(500n));
+
+    await b.asset.startTrouble([b.probe]);
+    await b.works(b.payOut(b.good, 200n));
+    await b.works(b.send(b.people.payer, b.good, 100n));
+    await b.balancesAre({ payer: 500n, good: 0n, probe: 500n });
+
+    await b.asset.endTrouble();
+    await b.works(b.payOut(b.good, 200n));
+    await b.balancesAre({ good: 200n, probe: 300n });
+  });
+
+  it("GROWS: the contract's balance grows by a tenth, and nobody else's", async ({ expect }) => {
+    const b = await bench(expect, "GROWS", assets.grows);
+    await b.asset.mint(b.payer, 1000n);
+    await b.works(b.deposit(500n));
+
+    await b.asset.startTrouble([b.probe]);
+    await b.balancesAre({ payer: 500n, good: 0n, probe: 550n });
+    await b.asset.endTrouble();
+    await b.works(b.payOut(b.good, 550n));
+    await b.balancesAre({ good: 550n, probe: 0n });
+  });
+
+  it("HUGE: 10^35 base units move like any amount", async ({ expect }) => {
+    const b = await bench(expect, "HUGE", assets.huge);
+    expect(b.asset.decimals).toBe(18);
+    const amount = 10n ** 35n;
+    await b.asset.mint(b.payer, 2n * amount);
+    await b.works(b.deposit(amount));
+    await b.works(b.payOut(b.good, amount));
+    await b.balancesAre({ payer: amount, good: amount, probe: 0n });
   });
 });

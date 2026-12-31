@@ -288,7 +288,7 @@ mintmare-contracts/
 mintmare-testkit/
   CLAUDE.md  README.md  LICENSE
   Cargo.toml  Cargo.lock  rust-toolchain.toml
-  src/{lib,good,frozen,fee,noop}.rs
+  src/{lib,good,notrust,frozen,clawback,gated,fee,noop,decimals,trap}.rs
   tests/
   .github/workflows/ci.yml
 ```
@@ -717,7 +717,7 @@ Setup: the issuer calls the asset contract's `set_admin(desk)`. No extra permiss
 
 ### 8.5 Testkit (`mintmare-testkit`)
 
-It gives a Rust test four of the tokens inside the simulated ledger, with no network. A project adds it under `[dev-dependencies]`, pinned to one commit.
+It gives a Rust test the tokens of the set inside the simulated ledger, with no network. A project adds it under `[dev-dependencies]`, pinned to one tag or commit. Version 0.1.0 has `good`, `frozen`, `fee` and `noop`. Version 0.2.0 (M9) adds the other five.
 
 ```rust
 pub struct Token {
@@ -725,29 +725,41 @@ pub struct Token {
 }
 
 impl Token {
-    pub fn good(e: &Env) -> Token;   // built-in asset contract, no flags: the control
-    pub fn frozen(e: &Env) -> Token; // built-in asset contract, issuer can freeze
-    pub fn fee(e: &Env) -> Token;    // OddCoin: 1% of every transfer disappears
-    pub fn noop(e: &Env) -> Token;   // OddCoin: says OK, moves nothing
+    pub fn good(e: &Env) -> Token;     // built-in asset contract, no flags: the control
+    pub fn notrust(e: &Env) -> Token;  // built-in, no flags
+    pub fn frozen(e: &Env) -> Token;   // built-in, issuer can freeze
+    pub fn clawback(e: &Env) -> Token; // built-in, issuer can freeze and claw back
+    pub fn gated(e: &Env) -> Token;    // built-in, issuer must approve holders
+    pub fn fee(e: &Env) -> Token;      // OddCoin: 1% of every transfer disappears
+    pub fn noop(e: &Env) -> Token;     // OddCoin: says OK, moves nothing
+    pub fn decimals(e: &Env, places: u32) -> Token; // OddCoin: normal, with 0 or 18 decimals
+    pub fn trap(e: &Env) -> Token;     // OddCoin: normal until the trouble starts
+
+    pub fn account(&self) -> Address;     // a person who can hold this token
+    pub fn bad_account(&self) -> Address; // the person the trouble is for
 
     pub fn mint(&self, to: &Address, amount: i128);
     pub fn balance(&self, who: &Address) -> i128;
     pub fn start_trouble(&self, bad: &Address);
     pub fn end_trouble(&self, bad: &Address);
+    pub fn claw_back(&self, from: &Address); // `clawback` only: takes 40% of what `from` holds
 }
 ```
 
 | Token | `start_trouble(bad)` | `end_trouble(bad)` |
 |---|---|---|
-| `good` | Nothing | Nothing |
 | `frozen` | Freezes `bad` | Unfreezes `bad` |
-| `fee`, `noop` | Nothing: bad from the start | Nothing |
+| `notrust` | Nothing: `bad_account` has no trustline yet. Panics if `bad` has one | Opens `bad`'s trustline |
+| `trap` | Every transfer of the token crashes | Transfers work again |
+| The others | Nothing | Nothing |
 
-So one test can be written once and run with all four.
+So one test can be written once and run with every token: make people with `account` and `bad_account`, and after the deposit call `start_trouble(&bad)` and `claw_back(&contract)`.
 
+- **`account` makes a real account**, with the trustline a built-in asset needs, approved for `gated`. `Address::generate` makes a contract address, which needs no trustline, so it cannot show `NOTRUST`, and `gated` will not mint to it.
+- `bad_account` is the same as `account`, except that for `notrust` it has no trustline. A trustline cannot be removed in the simulated ledger, so `bad` opts in late, as in the runner.
+- `gated` approves people and not contracts, so a deposit into a contract fails with error 11.
 - **The testkit never mocks or changes authorisation.** Each token's admin is a small helper contract, and a contract's own calls need no signature. Whether your test mocks authorisation is up to you.
-- Every `Token` is a new asset with its own issuer, with 7 decimals. Amounts are in base units.
-- Use `Address::generate` for people. A real account would need a trustline, which the testkit does not make.
+- Every `Token` is a new asset with its own issuer, with 7 decimals unless `decimals` says otherwise. Amounts are in base units.
 - It needs `soroban-sdk` 30.1.0, the same version exactly. A project on an older SDK cannot pass its own `Env` to it, and none of the contracts in section 13 is on 30. Those projects use the runner, which takes a WASM file.
 - The git dependency on `mintmare-contracts` uses the address of the organisation the repositories are in now, `org-just-for-tests`. Change it if they move.
 
@@ -1135,6 +1147,15 @@ Decided on 31 December 2026:
 - The downloads for the gate are `adapters/example-{careless,careful}.toml`, exactly what `mintmare init` writes, and the WASM in `runner/test/fixtures`.
 - The CI example is tested in its own repository, `mintmare-ci-example`.
 
+### M9. The rest of the testkit (0.2)
+
+Started on 31 December 2026 while M8 waits: npm's sign-up page was restricting access, so `mintmare` is not published yet and M8's gate is still open.
+
+- [ ] `NOTRUST`, `CLAWBACK`, `GATED`, `DECIMALS` and `TRAP`, as in section 8.5.
+- [ ] Tag `0.2.0` in `mintmare-testkit`. crates.io is not part of this: it needs an account.
+- **Gate:** `cargo test` in `mintmare-testkit`. For all the tokens, the two examples behave as in section 12.
+- **Done** on 31 December 2026.
+
 ---
 
 ## 15. Test plan
@@ -1228,7 +1249,7 @@ mintmare-testkit:      cargo fmt --check | cargo clippy --all-targets -- -D warn
 | The testkit only fits projects on `soroban-sdk` 30 | Say so in its README. The runner works with any WASM file |
 | The three repositories drift apart | Pinned commit, WASM manifest with hashes, and one `BUILD.md` |
 
-**Not checked yet:** how many lanes the public RPC allows at once (three work; more were not tried), the runner on a local network, and results for the two real contracts.
+**Not checked yet:** how many lanes the public RPC allows at once (three work; more were not tried).
 
 ---
 
@@ -1236,7 +1257,7 @@ mintmare-testkit:      cargo fmt --check | cargo clippy --all-targets -- -D warn
 
 | Version | Adds |
 |---|---|
-| 0.2 | The other testkit behaviours (`NOTRUST`, `CLAWBACK`, `GATED`, `DECIMALS`, `TRAP`), then `OddCoin` and the testkit on crates.io |
+| 0.2 | The other testkit behaviours (M9), then `OddCoin` and the testkit on crates.io |
 | 0.3 | The refund path: what if the **payer** is frozen or closed their trustline? |
 | 0.4 | More behaviours: balances that change by themselves, a token that starts lying after the deposit, very large amounts |
 | 0.5 | Lending and pool adapters with several deposits, to show who loses after a clawback. Adapters that deploy helper contracts first. Then `group_buy` (section 13) |

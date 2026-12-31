@@ -8,7 +8,7 @@ import {
   SorobanDataBuilder,
 } from "@stellar/stellar-sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fundFromFaucet } from "../src/accounts.ts";
+import { fundFromFaucet, fundings } from "../src/accounts.ts";
 import {
   assertNotMainnet,
   ContractFailure,
@@ -178,5 +178,23 @@ describe("a budget that was too small", () => {
     const budgets = answering([failed("invokeHostFunctionTrapped")]);
     await expect(refund()).resolves.toMatchObject({ ok: false });
     expect(budgets).toEqual([292]);
+  });
+});
+
+describe("one faucet funding", () => {
+  const names = (count: number) => Array.from({ length: count }, (_, i) => `n${i}`);
+
+  it("pays for as many accounts as it can", () => {
+    expect(fundings(names(198), () => "50").map((group) => group.length)).toEqual([198]);
+    expect(fundings(names(199), () => "50").map((group) => group.length)).toEqual([198, 1]);
+  });
+
+  it("never gives away more than it has", () => {
+    const balance = (name: string) => (name < "n2" ? "500" : "50");
+    for (const group of fundings(names(400), balance)) {
+      const total = group.reduce((sum, name) => sum + Number(balance(name)), 0);
+      expect(total).toBeLessThanOrEqual(9900);
+    }
+    expect(fundings(names(400), balance).flat()).toHaveLength(400);
   });
 });

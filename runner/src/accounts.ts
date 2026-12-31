@@ -21,27 +21,52 @@ export async function fundFromFaucet(net: Net, publicKey: string, attempts = 5):
   throw new NetworkError(`the faucet did not fund the account: ${reason}`);
 }
 
+/** What one faucet funding can give away, keeping some back for the reserve and the fees. */
+const PER_FUNDING = 9900;
+
+/** Splits the names into groups that one funding each can pay for. */
+export function fundings<Name extends string>(
+  names: readonly Name[],
+  startingBalance: (name: Name) => string,
+): Name[][] {
+  const groups: Name[][] = [];
+  let left = 0;
+  for (const name of names) {
+    const cost = Number(startingBalance(name));
+    if (cost > left) {
+      groups.push([]);
+      left = PER_FUNDING;
+    }
+    groups.at(-1)?.push(name);
+    left -= cost;
+  }
+  return groups;
+}
+
 /**
- * Makes one funded account, then creates the others from it, so a run uses the faucet once.
+ * Makes a funded account and creates the others from it, so a run asks the faucet as seldom as it
+ * can: once, or twice when there are many.
  */
 export async function makeAccounts<Name extends string>(
   net: Net,
   names: readonly Name[],
   startingBalance: (name: Name) => string = () => "50",
 ): Promise<Record<Name, Keypair>> {
-  const funder = Keypair.random();
-  await fundFromFaucet(net, funder.publicKey());
   const accounts = {} as Record<Name, Keypair>;
-  const ops = names.map((name) => {
-    accounts[name] = Keypair.random();
-    return Operation.createAccount({
-      destination: accounts[name].publicKey(),
-      startingBalance: startingBalance(name),
+  for (const group of fundings(names, startingBalance)) {
+    const funder = Keypair.random();
+    await fundFromFaucet(net, funder.publicKey());
+    const ops = group.map((name) => {
+      accounts[name] = Keypair.random();
+      return Operation.createAccount({
+        destination: accounts[name].publicKey(),
+        startingBalance: startingBalance(name),
+      });
     });
-  });
-  // One transaction holds at most 100 operations.
-  for (let from = 0; from < ops.length; from += 100) {
-    await send(net, ops.slice(from, from + 100), [funder]);
+    // One transaction holds at most 100 operations.
+    for (let from = 0; from < ops.length; from += 100) {
+      await send(net, ops.slice(from, from + 100), [funder]);
+    }
   }
   return accounts;
 }

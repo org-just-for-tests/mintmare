@@ -56,7 +56,28 @@ export const SET = [
     madeWith: "custom token",
     goodContract: "Does not lose track of the money.",
   },
+  {
+    id: "LIAR",
+    does: "Normal for the deposit, then says OK and moves nothing.",
+    madeWith: "custom token",
+    goodContract: "Notices, and still owes the money.",
+  },
+  {
+    id: "GROWS",
+    does: "Your contract's balance grows by 10% on its own after the deposit.",
+    madeWith: "custom token",
+    goodContract: "Pays everyone as usual.",
+  },
+  {
+    id: "HUGE",
+    does: "A deposit of 10^35 base units, with 18 decimals.",
+    madeWith: "custom token",
+    goodContract: "Pays it out, or refuses it.",
+  },
 ] as const;
+
+/** Multiplied by basis points, this no longer fits in an i128. */
+export const HUGE_DEPOSIT = 10n ** 35n;
 
 /** What `mintmare shared` prints. */
 export function sharedText(): string {
@@ -101,9 +122,8 @@ export function listText(): string {
     "",
     ...entries,
     "",
-    "NOTRUST, FROZEN, CLAWBACK and GATED are ordinary Stellar features. FEE, NOOP and TRAP",
-    "are rarer and usually need someone to accept a custom token, so not every FAIL is an",
-    "emergency.",
+    "NOTRUST, FROZEN, CLAWBACK and GATED are ordinary Stellar features. The rest are rarer and",
+    "usually need someone to accept a custom token, so not every FAIL is an emergency.",
     "",
     "With [refund] in the adapter, three more rows ask whether the payer gets their money back:",
     "",

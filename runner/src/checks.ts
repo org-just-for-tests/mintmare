@@ -11,6 +11,8 @@ export interface Refusal {
   code: number | undefined;
   /** True when your contract raised the error itself, not the token or another contract. */
   byContract: boolean;
+  /** True when a HUGE amount does not fit the type the contract declares. */
+  tooLarge?: boolean;
   /** What differs since before the call, which should be nothing. */
   changed: string | undefined;
 }
@@ -32,6 +34,8 @@ export interface CopyRecord {
   total: Paid;
   /** What came back to the payer, in a refund row. */
   returned: bigint;
+  /** What the balance grew by with no transfer, in `GROWS`. */
+  grown: bigint;
   /** What is still in the contract at the end. */
   held: bigint;
   refusals: Refusal[];
@@ -85,6 +89,9 @@ const APPLIES: Record<RowId, readonly CheckId[]> = {
   NOOP: ["K1", "K2", "K5"],
   DECIMALS: ["K1", "K2", "K3", "K4", "K5", "SUM"],
   TRAP: ["K3", "K4", "K5"],
+  LIAR: ["K3", "K4", "K5"],
+  GROWS: ["K2", "K3", "K4", "K5"],
+  HUGE: ["K1", "K2", "K3", "K4", "K5"],
   REFUND: ["K3", "K4", "K5"],
   "REFUND-FROZEN": ["K3", "K4", "K5"],
   "REFUND-NOTRUST": ["K3", "K4", "K5"],
@@ -109,7 +116,9 @@ function judgeCopy(record: LaneRecord, one: CopyRecord, control: Control | undef
   // Without a control to compare with, or when a fee changes the sum, anything counts.
   const got = (payee: Payee, paid: Paid) => {
     const wanted = id === "FEE" || id === "NOOP" ? undefined : share(payee);
-    return wanted === undefined ? paid[payee] > 0n : paid[payee] >= wanted;
+    // HUGE scales up whatever the normal run rounded off, so one unit of that is allowed for.
+    const slack = id === "HUGE" && control ? one.deposit / control.deposit : 0n;
+    return wanted === undefined ? paid[payee] > 0n : paid[payee] >= wanted - slack;
   };
   const gotOf = (payee: Payee, paid: Paid) => {
     const wanted = share(payee);
@@ -148,7 +157,7 @@ function judgeCopy(record: LaneRecord, one: CopyRecord, control: Control | undef
       }
       if (!two) return undefined;
       // For the control both must be paid. Otherwise only `good` can be expected to be.
-      const who: Payee[] = id === "GOOD" ? payees : ["good"];
+      const who: Payee[] = id === "GOOD" || id === "HUGE" ? payees : ["good"];
       const missing = who.find((payee) => !got(payee, one.during));
       if (!missing) return pass("K2");
       // Only these two lanes put `bad` in trouble before this point and still expect `good` paid.
@@ -158,9 +167,12 @@ function judgeCopy(record: LaneRecord, one: CopyRecord, control: Control | undef
     },
     K3: () => {
       if (isRefund(id)) return refunded();
-      if (got("bad", one.total)) return pass("K3");
+      // A lying token cheats both payees, so both must get theirs afterwards.
+      const who: Payee[] = id === "LIAR" ? payees : ["bad"];
+      const missing = who.find((payee) => !got(payee, one.total));
+      if (!missing) return pass("K3");
       const left = `${show(one.held)} is still in the contract`;
-      return fail("K3", `${gotOf("bad", one.total)}; ${left}`);
+      return fail("K3", `${gotOf(missing, one.total)}; ${left}`);
     },
     K4: () => {
       const broke = one.refusals.find((refusal) => refusal.changed !== undefined);
@@ -219,10 +231,19 @@ function clawbackNote(
   return { result: "NOTE", detail };
 }
 
+/** The remark about a balance that grew: what nobody was given. */
+function growthNote(record: LaneRecord, one: CopyRecord): Finding | undefined {
+  if (record.id !== "GROWS" || one.grown <= 0n || one.held <= 0n) return undefined;
+  const show = (units: bigint) => amount(units, record.decimals);
+  const detail = `the balance grew by ${show(one.grown)}; ${show(one.held)} is left in the contract`;
+  return { result: "NOTE", detail };
+}
+
 /** A contract that would not take the deposit leaves nothing else to check. */
 function refusedFindings(record: LaneRecord, one: CopyRecord, refusal: Refusal): Finding[] {
   const code = refusal.code === undefined ? "" : ` with error ${refusal.code}`;
-  const what = `the contract refused at ${refusal.step}${code}`;
+  const why = refusal.tooLarge ? ", having no room for an amount this large" : "";
+  const what = `the contract refused at ${refusal.step}${code}${why}`;
   if (record.id === "GOOD" || record.id === "REFUND") return [{ result: "FAIL", detail: what }];
   const findings = judgeCopy({ ...record, id: "GATED" }, one, undefined).filter(
     (finding) => record.id === "GATED" || finding.id === "K4",
@@ -244,7 +265,7 @@ export const worst = (all: Verdict[]) =>
 export function judge(record: LaneRecord, control: Control | undefined): Finding[] {
   const all = record.copies.flatMap((one) => {
     if (one.refused) return refusedFindings(record, one, one.refused);
-    const note = clawbackNote(record, one, control);
+    const note = clawbackNote(record, one, control) ?? growthNote(record, one);
     return [...judgeCopy(record, one, control), ...(note ? [note] : [])];
   });
   return merge(all);

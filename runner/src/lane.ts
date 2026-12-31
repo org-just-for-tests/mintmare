@@ -4,8 +4,9 @@ import type { Step, Values } from "./adapter.ts";
 import { ACTORS, type Actor, type Adapter, fillArgs, filler, unwrapped } from "./adapter.ts";
 import type { Roles, TestAsset } from "./assets.ts";
 import type { Copy, CopyRecord, LaneRecord, Payee, Refusal } from "./checks.ts";
+import { SettingError } from "./coerce.ts";
 import { type CallResult, ContractFailure, NetworkError } from "./net.ts";
-import { isRefund, type RowId } from "./set.ts";
+import { HUGE_DEPOSIT, isRefund, type RowId } from "./set.ts";
 
 /** What a lane needs from the network, so that a test can stand in for it. */
 export interface Chain {
@@ -120,7 +121,8 @@ export async function runLane(chain: Chain, adapter: Adapter, plan: Plan): Promi
 
   let deposit = BigInt(adapter.amount) * 10n ** BigInt(asset.decimals);
   if (id === "DECIMALS" && deposit % 2n === 0n) deposit += 1n;
-  const minted = 2n * deposit;
+  if (id === "HUGE") deposit = HUGE_DEPOSIT;
+  let minted = 2n * deposit;
   await asset.mint(people.payer.publicKey(), minted);
 
   const sent: Sent[] = [];
@@ -203,6 +205,15 @@ export async function runLane(chain: Chain, adapter: Adapter, plan: Plan): Promi
     return `${what} went from ${before[moved]} to ${after[moved]} base units`;
   };
 
+  /**
+   * A contract whose amounts are too small a type cannot be told about a HUGE deposit. That is a
+   * refusal before any call. Any other setting that does not fit is the adapter's mistake.
+   */
+  const unfit = (error: unknown, step: string): Refusal => {
+    if (id !== "HUGE" || !(error instanceof SettingError)) throw error;
+    return { step, code: undefined, byContract: true, changed: undefined, tooLarge: true };
+  };
+
   /** Makes one call from the adapter, and reads the balances on both sides of it. */
   const attempt = async (
     copy: CopyState,
@@ -213,9 +224,15 @@ export async function runLane(chain: Chain, adapter: Adapter, plan: Plan): Promi
     claimer?: Claimer,
   ) => {
     const current = values(copy, claimer);
-    const args = fillArgs(adapter.spec, step.fn, step.args, filler(adapter.spec, current));
     const signer = addresses(copy, claimer)[step.as];
     const before = await snapshot(copy, funded);
+    let args: Record<string, unknown>;
+    try {
+      args = fillArgs(adapter.spec, step.fn, step.args, filler(adapter.spec, current));
+    } catch (error) {
+      record.refusals.push(unfit(error, label));
+      return { ok: false, before, after: before };
+    }
     const result = await chain.call(copy.id, signer, step.fn, args, keys);
     const entry: Sent = { copy: copy.name, step: label, fn: step.fn, ok: result.ok };
     sent.push(entry);
@@ -258,18 +275,26 @@ export async function runLane(chain: Chain, adapter: Adapter, plan: Plan): Promi
       during: { good: 0n, bad: 0n },
       total: { good: 0n, bad: 0n },
       returned: 0n,
+      grown: 0n,
       held: 0n,
       refusals: [],
     };
     copies.push({ state, record });
-    const made = adapter.spec.funcs().some((fn) => fn.name.toString() === "__constructor")
-      ? fillArgs(
-          adapter.spec,
-          "__constructor",
-          adapter.constructorArgs,
-          filler(adapter.spec, values(state), ["contract", "claimer"]),
-        )
-      : null;
+    let made: Record<string, unknown> | null = null;
+    try {
+      made = adapter.spec.funcs().some((fn) => fn.name.toString() === "__constructor")
+        ? fillArgs(
+            adapter.spec,
+            "__constructor",
+            adapter.constructorArgs,
+            filler(adapter.spec, values(state), ["contract", "claimer"]),
+          )
+        : null;
+    } catch (error) {
+      record.refused = unfit(error, "the constructor");
+      record.refusals.push(record.refused);
+      continue;
+    }
     try {
       state.id = await chain.deploy(people.admin, made);
     } catch (error) {
@@ -311,6 +336,11 @@ export async function runLane(chain: Chain, adapter: Adapter, plan: Plan): Promi
       const now = await snapshot(state, true);
       const short = (now.books ?? record.received) - now.contract;
       record.shortfall = short > 0n ? short : 0n;
+      // What a balance grew by was made too, so it counts towards what may be paid out.
+      if (id === "GROWS") {
+        record.grown = now.contract - record.received;
+        minted += record.grown;
+      }
     }
   }
 

@@ -10,7 +10,7 @@ describe("the command", () => {
     expect(program.version()).toBe(pkg.version);
   });
 
-  it("lists all nine tokens of the set, then the refund rows", async () => {
+  it("lists all twelve tokens of the set, then the refund rows", async () => {
     let printed = "";
     const program = createProgram().configureOutput({ writeOut: (text) => (printed += text) });
     await program.parseAsync(["list"], { from: "user" });
@@ -25,6 +25,9 @@ describe("the command", () => {
       "NOOP",
       "DECIMALS",
       "TRAP",
+      "LIAR",
+      "GROWS",
+      "HUGE",
       "REFUND",
       "REFUND-FROZEN",
       "REFUND-NOTRUST",

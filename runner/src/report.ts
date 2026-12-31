@@ -69,7 +69,7 @@ function line(row: Row, width = 10): string {
 }
 
 /** Rare enough that a FAIL on them is not an emergency (section 5). */
-const RARE: RowId[] = ["FEE", "NOOP", "TRAP"];
+const RARE: RowId[] = ["FEE", "NOOP", "TRAP", "LIAR", "GROWS", "HUGE"];
 
 export function tableText(report: Report): string {
   const { rows, contract } = report;
@@ -93,7 +93,9 @@ export function tableText(report: Report): string {
     if (count("ERROR") > 0) summary.push(`${count("ERROR")} could not be tested.`);
     out.push(summary.join(" "));
     if (rows.some((row) => row.verdict === "FAIL" && RARE.includes(row.id))) {
-      out.push("FEE, NOOP and TRAP are rare and usually need someone to accept a custom token.");
+      out.push(
+        "FEE, NOOP, TRAP, LIAR, GROWS and HUGE are rare and need someone to accept a custom token.",
+      );
     }
     if (report.refunds === "failed") {
       const rest = "so the other refund rows were not judged";

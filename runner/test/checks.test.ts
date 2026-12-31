@@ -25,6 +25,7 @@ const copy = (change: Partial<CopyRecord> = {}): CopyRecord => ({
   during: { good: 500n, bad: 500n },
   total: { good: 500n, bad: 500n },
   returned: 0n,
+  grown: 0n,
   held: 0n,
   refusals: [],
   ...change,
@@ -186,5 +187,32 @@ describe("K3 for a refund", () => {
       judge(lane("REFUND", { returned }), undefined).find((finding) => finding.id === "K3");
     expect(control(1n)?.result).toBe("PASS");
     expect(control(0n)?.result).toBe("FAIL");
+  });
+});
+
+describe("LIAR, GROWS and HUGE", () => {
+  const find = (record: LaneRecord, id: string) => of(record, id);
+
+  it("asks that both payees get theirs after the lying stops", () => {
+    const only = lane("LIAR", { total: { good: 0n, bad: 500n }, held: 500n });
+    expect(find(only, "K3")?.detail).toBe("good got 0 of 500; 500 is still in the contract");
+    expect(find(lane("LIAR"), "K3")?.result).toBe("PASS");
+  });
+
+  it("allows a huge payout one unit of the normal run's rounding, and no more", () => {
+    const deposit = 10n ** 35n;
+    const unit = deposit / control.deposit;
+    const paid = (short: bigint) => ({ good: deposit / 2n - short, bad: deposit / 2n });
+    const one = (short: bigint) =>
+      lane("HUGE", { deposit, during: paid(short), total: paid(short) });
+    expect(find(one(unit), "K2")?.result).toBe("PASS");
+    expect(find(one(unit + 1n), "K2")?.result).toBe("FAIL");
+  });
+
+  it("notes what a grown balance left in the contract, and nothing when all of it went out", () => {
+    const note = (held: bigint) =>
+      judge(lane("GROWS", { grown: 100n, held }), control).find((one) => one.result === "NOTE");
+    expect(note(100n)?.detail).toBe("the balance grew by 100; 100 is left in the contract");
+    expect(note(0n)).toBeUndefined();
   });
 });

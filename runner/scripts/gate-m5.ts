@@ -34,7 +34,7 @@ for (const round of [1, 2]) {
     for (const [id, want] of wrong)
       console.log(`  not as section 12: ${id} is ${found[id]}, expected ${want}`);
     const exit = kind === "careless" ? 1 : 0;
-    const ok = wrong.length === 0 && report.exitCode === exit && report.deployments === 23;
+    const ok = wrong.length === 0 && report.exitCode === exit && report.deployments === 29;
     if (!ok) failures++;
     console.log(
       `${ok ? "ok  " : "FAIL"} ${report.seconds} seconds, ${report.deployments} deployments, exit code ${report.exitCode}`,

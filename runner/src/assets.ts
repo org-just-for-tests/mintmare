@@ -1,4 +1,4 @@
-// The nine tokens of the set (sections 2.3 and 5 of BUILD.md), one function for each.
+// The twelve tokens of the set (sections 2.3 and 5 of BUILD.md), one function for each.
 // Every one needs its own issuer, so a run makes new roles for each.
 import { readFileSync } from "node:fs";
 import {
@@ -196,13 +196,34 @@ export async function decimals(net: Net, { issuer }: Roles, places: number): Pro
   return (await oddCoin(net, issuer, "DECIMALS", { tag: "Normal" }, places)).asset;
 }
 
-export async function trap(net: Net, { issuer }: Roles): Promise<TestAsset> {
-  const made = await oddCoin(net, issuer, "TRAP", { tag: "Normal" });
+/** Normal until the trouble starts, then `tag`, then normal again. */
+async function turns(net: Net, issuer: Keypair, symbol: string, tag: "Noop" | "Trap") {
+  const made = await oddCoin(net, issuer, symbol, { tag: "Normal" });
   const behave = async (behaviour: Behaviour) =>
     void (await made.must("set_behaviour", { behaviour }));
   return {
     ...made.asset,
-    startTrouble: () => behave({ tag: "Trap" }),
+    startTrouble: () => behave({ tag }),
     endTrouble: () => behave({ tag: "Normal" }),
   };
+}
+
+export const trap = (net: Net, { issuer }: Roles) => turns(net, issuer, "TRAP", "Trap");
+
+export const liar = (net: Net, { issuer }: Roles) => turns(net, issuer, "LIAR", "Noop");
+
+/** What each contract holds grows by a tenth, with no transfer. */
+export async function grows(net: Net, { issuer }: Roles): Promise<TestAsset> {
+  const { asset } = await oddCoin(net, issuer, "GROWS", { tag: "Normal" });
+  return {
+    ...asset,
+    startTrouble: async (contracts) => {
+      for (const to of contracts) await asset.mint(to, (await asset.balance(to)) / 10n);
+    },
+  };
+}
+
+/** A normal token with 18 decimals. What makes it HUGE is the deposit. */
+export async function huge(net: Net, { issuer }: Roles): Promise<TestAsset> {
+  return (await oddCoin(net, issuer, "HUGE", { tag: "Normal" }, 18)).asset;
 }

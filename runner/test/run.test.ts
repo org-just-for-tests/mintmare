@@ -2,7 +2,7 @@
 import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Keypair } from "@stellar/stellar-sdk";
+import { Keypair, xdr } from "@stellar/stellar-sdk";
 import { describe, expect, it } from "vitest";
 import { loadAdapter, specOf } from "../src/adapter.ts";
 import { adapterText } from "../src/init.ts";
@@ -60,7 +60,7 @@ describe("a run on the fake network", () => {
   it.each(["careless", "careful"] as const)("gives section 12 for the %s escrow", async (kind) => {
     const outcome = await run(kind);
     expect(summary(outcome)).toEqual(EXPECTED[kind]);
-    expect(outcome.deployments).toBe(23);
+    expect(outcome.deployments).toBe(29);
     expect(exitCode(outcome)).toBe(kind === "careless" ? 1 : 0);
   });
 
@@ -70,8 +70,45 @@ describe("a run on the fake network", () => {
     expect(table).toContain("NOOP            FAIL  recorded 1000, received 0  K1 K2");
     expect(table).toContain("good got 0 of 500 in the payout with `bad` in trouble  K2");
     expect(table).toContain("nobody could be paid; 600 is stuck in the contract  K2");
-    expect(table).toContain("7 failed.");
+    expect(table).toContain("9 failed.");
     expect(table).toContain("need someone to accept a custom token");
+  });
+
+  it("shows what a lying token and a huge deposit leave stuck", async () => {
+    const table = tableText(report(await run("careless", {}, ["liar", "huge"])));
+    expect(table).toContain("good got 0 of 500; 1000 is still in the contract  K3");
+    expect(table).toContain("HUGE      FAIL  good got 0 of 50000000000000000  K2 K3");
+    expect(table).not.toContain("with `bad` in trouble");
+  });
+
+  it("says what a balance that grew left behind", async () => {
+    const table = tableText(report(await run("careful", {}, ["grows"])));
+    expect(table).toContain("the balance grew by 100; 100 is left in the contract");
+  });
+
+  it("fails a contract that insists its balance matches its books, once the balance grows", async () => {
+    const outcome = await run("careless", { strict: true }, ["grows"]);
+    expect(summary(outcome)).toEqual({ GOOD: "PASS", GROWS: "FAIL K2" });
+  });
+
+  it("takes an amount the contract has no room for as a refusal, not as an error", async () => {
+    const adapter = adapterFor("careful");
+    const u64 = xdr.ScSpecTypeDef.scSpecTypeU64();
+    const spec = Object.create(adapter.spec) as typeof adapter.spec;
+    spec.getFunc = (name: string) => {
+      const fn = adapter.spec.getFunc(name);
+      if (name !== "deposit") return fn;
+      const inputs = fn.inputs.map((one) =>
+        one.name.toString() === "amount" ? { name: one.name, type: u64 } : one,
+      );
+      return { name: fn.name, outputs: fn.outputs, inputs } as typeof fn;
+    };
+    const ids = chosen(["huge"], true);
+    const outcome = await runSet({ ...adapter, spec }, fakeChain("careful"), ids, people, () => {});
+    const huge = outcome.rows.at(-1);
+    expect(huge?.verdict).toBe("NOTE");
+    expect(huge?.findings.at(-1)?.detail).toContain("having no room for an amount this large");
+    expect(exitCode(outcome)).toBe(0);
   });
 
   it("says what a lost refund left behind", async () => {
@@ -104,8 +141,8 @@ describe("a run on the fake network", () => {
 
   it("leaves the refund path out without [refund], and says so", async () => {
     const outcome = await run("careful", {}, undefined, noRefund);
-    expect(outcome.rows).toHaveLength(9);
-    expect(outcome.deployments).toBe(20);
+    expect(outcome.rows).toHaveLength(12);
+    expect(outcome.deployments).toBe(26);
     expect(tableText(report(outcome))).toContain("the adapter has no [refund]");
     expect(() => chosen(["refund-frozen"])).toThrow("needs [refund]");
   });

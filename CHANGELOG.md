@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0
 
 - Project skeleton (Milestone 0).
 - Network calls, accounts, the frozen asset and the mainnet block (Milestone 1).
@@ -15,3 +15,4 @@
 - A contract that pays one person now fails K2 when a clawback leaves it unable to pay anything.
 - A shared public set of the tokens on testnet, printed by `mintmare shared` and kept alive by a weekly job.
 - Desk can switch `TRAP` on and off.
+- The npm package, two downloadable examples, and both examples on a local network in CI (Milestone 8).

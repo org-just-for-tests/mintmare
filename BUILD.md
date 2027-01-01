@@ -1303,6 +1303,8 @@ The expected results are in section 12. Neither example fails `GROWS`. It is the
 **Not in 0.4:** a token whose `balance` lies too (no contract can see through that), these three on the refund path, and new tokens in the shared set.
 
 - **Gate:** all fifteen rows match section 12, the earlier twelve unchanged, on testnet and on a local network in CI, twice in a row.
+- **Gate passed** on 1 January 2027, on testnet and on a local network.
+- **Released** on 2 January 2027. The published package is the tested file, byte for byte, and the CI example passes with it.
 - **Release:** `mintmare` 0.4.0 and `mintmare-testkit` 0.4.0.
 
 ---
